@@ -1,0 +1,75 @@
+name: Edit a listing
+description: Update a project’s name, description, types, translations or community links.
+title: "[Edit] "
+labels: [manual]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Choose **Edit** in the Wiki’s project details to prefill this form. Check all fields before submitting.
+        Use public project information only. English letters count as 1 width unit and Chinese characters usually count as 2.
+  - type: input
+    id: entry
+    attributes:
+      label: Entry
+      description: 'Use issue@revision from the Wiki or data/index.json.'
+      placeholder: '42@1'
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Platform
+      description: 'Enter github or external.'
+      placeholder: github
+    validations:
+      required: true
+  - type: input
+    id: source
+    attributes:
+      label: Source
+      description: 'Enter owner/repo, a GitHub repository URL or an external HTTPS project URL.'
+      placeholder: 'https://github.com/owner/repo'
+    validations:
+      required: true
+  - type: input
+    id: name
+    attributes:
+      label: Name
+      description: 'Aim for 22 width units on cards. Maximum 120.'
+    validations:
+      required: true
+  - type: input
+    id: types
+    attributes:
+      label: Types
+      description: 'Separate [type IDs](https://github.com/CraftEngine-Community/craftengine-extension-indexes/blob/main/types.json) with commas. Leave blank to clear all types.'
+      placeholder: 'plugin, craftengine-pack, paid'
+  - type: input
+    id: author
+    attributes:
+      label: Author
+      description: 'Aim for 18 width units on cards. Maximum 100.'
+  - type: input
+    id: description
+    attributes:
+      label: Description
+      description: 'Aim for 72 width units on cards. Maximum 500.'
+  - type: input
+    id: discord
+    attributes:
+      label: Discord
+      description: 'Enter an HTTPS invite link from discord.gg or discord.com/invite.'
+  - type: input
+    id: qq
+    attributes:
+      label: QQ
+      description: 'Enter a group number (5–12 digits) or an HTTPS invite link from qm.qq.com, jq.qq.com or qun.qq.com.'
+  - type: textarea
+    id: translations
+    attributes:
+      label: Translations
+      description: |
+        Enter optional JSON for `name`, `author` and `description`. Use `en`, `zh-Hans` or both for each field.
+        Width limits apply per language. Include all manual translations you want to keep. Leave blank to clear them.
+      placeholder: '{"author":{"zh-Hans":"作者"},"name":{"en":"Example"}}'

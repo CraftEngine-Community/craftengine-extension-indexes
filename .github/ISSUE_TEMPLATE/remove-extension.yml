@@ -1,0 +1,33 @@
+name: Delete a listing
+description: Ask an index administrator to remove a project from the extension directory.
+title: "[Remove] "
+labels: [manual]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Select **Delete** in the project's Wiki details to fill in Entry and Source.
+        Use public project information only.
+  - type: input
+    id: entry
+    attributes:
+      label: Entry
+      description: 'Use issue@revision from the Wiki or data/index.json.'
+      placeholder: '42@1'
+    validations:
+      required: true
+  - type: input
+    id: source
+    attributes:
+      label: Source
+      description: 'Copy the full source URL exactly as it appears in the current listing.'
+      placeholder: 'https://github.com/owner/repo'
+    validations:
+      required: true
+  - type: textarea
+    id: reason
+    attributes:
+      label: Reason
+      description: 'Explain why this listing should be removed. Use plain text, up to 1,000 characters.'
+    validations:
+      required: true

@@ -1,0 +1,42 @@
+name: Discover extensions and check for updates
+
+on:
+  schedule:
+    - cron: '17 20 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: extension-index
+  queue: max
+
+jobs:
+  propose:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: node src/cli.mjs discover
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - run: node src/cli.mjs monitor
+        if: '!cancelled()'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && env.EXTENSION_MEDIA_STAGED == 'true' }}
+        with:
+          name: extension-media
+          path: ${{ runner.temp }}/extension-media
+          if-no-files-found: ignore
+          overwrite: true

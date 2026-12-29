@@ -1,0 +1,64 @@
+name: Submit an external project page
+
+on:
+  workflow_dispatch:
+    inputs:
+      source:
+        description: 'Source (HTTPS project page URL)'
+        required: true
+        type: string
+      types:
+        description: 'Type IDs from types.json, e.g. "plugin, paid". Leave blank for Uncategorized.'
+        type: string
+      name:
+        description: 'Project name. Aim for 22 width units on cards, maximum 120. An English letter counts as 1 unit, a Chinese character as 2.'
+        required: true
+        type: string
+      author:
+        description: 'Author. Aim for 18 width units on cards, maximum 100.'
+        type: string
+      description:
+        description: 'Description. Aim for 72 width units on cards, maximum 500.'
+        type: string
+      discord:
+        description: 'Discord (HTTPS invite via discord.gg or discord.com/invite)'
+        type: string
+      qq:
+        description: 'QQ (5–12 digit group number or HTTPS invite via qm.qq.com, jq.qq.com or qun.qq.com)'
+        type: string
+      translations:
+        description: 'Translations for name, author and description in en, zh-Hans or both. Width limits apply per language. Use JSON, e.g. {"author":{"zh-Hans":"作者"},"name":{"en":"Example"}}'
+        type: string
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: extension-index
+  queue: max
+
+jobs:
+  propose:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: node src/cli.mjs external
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          INPUT_SOURCE: ${{ inputs.source }}
+          INPUT_TYPES: ${{ inputs.types }}
+          INPUT_NAME: ${{ inputs.name }}
+          INPUT_AUTHOR: ${{ inputs.author }}
+          INPUT_DESCRIPTION: ${{ inputs.description }}
+          INPUT_DISCORD: ${{ inputs.discord }}
+          INPUT_QQ: ${{ inputs.qq }}
+          INPUT_TRANSLATIONS: ${{ inputs.translations }}

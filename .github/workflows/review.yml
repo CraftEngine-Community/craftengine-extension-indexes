@@ -1,0 +1,76 @@
+name: Review extension requests
+
+on:
+  issues:
+    types: [opened, edited, reopened, labeled]
+  issue_comment:
+    types: [created]
+
+permissions: {}
+
+jobs:
+  preview:
+    if: >-
+      github.event_name == 'issues' && github.event.issue.state == 'open' &&
+      ((github.event.action == 'labeled' && github.event.label.name == 'rejected') ||
+      (github.event.action != 'labeled' &&
+      (startsWith(github.event.issue.body, '### Entry') ||
+      startsWith(github.event.issue.body, '### Platform'))))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: extension-index
+      queue: max
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: node src/cli.mjs preview
+        if: github.event.action != 'labeled'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - run: node src/cli.mjs decline
+        if: github.event.action == 'labeled'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+
+  review:
+    if: >-
+      github.event_name == 'issue_comment' && !github.event.issue.pull_request &&
+      github.event.issue.state == 'open' && github.event.comment.user.type == 'User' &&
+      (startsWith(github.event.comment.body, '/prepare') || startsWith(github.event.comment.body, '/merge') ||
+      startsWith(github.event.comment.body, '/approve') || startsWith(github.event.comment.body, '/reject') ||
+      github.event.comment.body == '/remove')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      issues: write
+    concurrency:
+      group: extension-index
+      queue: max
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: node src/cli.mjs review
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && env.EXTENSION_MEDIA_STAGED == 'true' }}
+        with:
+          name: extension-media
+          path: ${{ runner.temp }}/extension-media
+          if-no-files-found: ignore
+          overwrite: true

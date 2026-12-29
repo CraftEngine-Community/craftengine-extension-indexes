@@ -1,0 +1,208 @@
+# CraftEngine extension index
+
+**English** · [简体中文](README.zh-CN.md)
+
+This index lists community plugins, resource packs and CraftEngine Packs (CE Packs). Approved projects appear on the CraftEngine Wiki’s **Community Extensions** page.
+
+## Get listed
+
+[Check open requests](https://github.com/CraftEngine-Community/craftengine-extension-indexes/issues) first. Add details to an existing request or choose one of the two methods below for a new project.
+
+**Submit through GitHub Topics**
+
+1. Open your public repository and click the gear next to **About**.
+2. Add `craftengine-extension` and your type tags under **Topics**, then save. The next daily scan opens a review issue.
+
+**Submit through the form**
+
+1. Open the [submission form](https://github.com/CraftEngine-Community/craftengine-extension-indexes/issues/new?template=add-extension.yml). Under **Platform**, choose `github` for a repository or `external` for a third-party page.
+2. Enter the repository or HTTPS project page under **Source**, fill in **Name** and submit the issue.
+
+<details>
+<summary>Form fields and examples</summary>
+
+All fields are public. Keep secrets and private links out of the form.
+
+| Field | What to enter | Example |
+| --- | --- | --- |
+| `Platform` (required) | Where the project is hosted | `github` or `external` |
+| `Source` (required) | Public `owner/repo` or full repository URL, or an external HTTPS project page without credentials. Limit of 2,048 characters | `example/paper-lanterns` or `https://example.org/lanterns` |
+| `Name` (required) | Project display name | Paper Lanterns |
+| `Types` | [Registered type IDs](types.json). Omit `craftengine-extension` | `resourcepack, craftengine-pack` |
+| `Author` | Author or team. Defaults to the repository owner on GitHub | Starlight Studio |
+| `Description` | What the project does, in one line | Adds eight lanterns that light up at dusk. |
+| `Discord` | Official invite link | `https://discord.gg/example` |
+| `QQ` | Group number or official invite link | `123456789` |
+| `Translations` | Paste JSON for the fields you want to translate | `{"name":{"zh-Hans":"纸灯笼"}}` |
+
+Manual submissions do not import existing display settings. On approval, the index records the current repository values for future comparisons.
+
+Check the bot’s reply. Edit the original issue to correct required fields. The bot explains any shortened text or skipped optional fields.
+
+</details>
+
+## Type tags
+
+Add **Topics** one at a time. In **Types**, use commas as in `plugin, paid`, or leave it blank for **Uncategorized**.
+
+| Plugin | Resource Pack | CE Pack | Paid |
+| --- | --- | --- | --- |
+| `plugin` | `resourcepack` | `craftengine-pack` | `paid` |
+
+## Project details and updates
+
+<details>
+<summary>Set the project name, icon and background</summary>
+
+### Customize your listing
+
+Create `craftengine-extension.json` in the root of your repository’s default branch. Save it as UTF-8, up to 16 KiB.
+
+Every key is optional. Keep the ones you need and replace the sample values. Set types in **Topics**.
+
+```json
+{
+  "name": { "en": "Paper Lanterns", "zh-Hans": "纸灯笼" },
+  "author": { "en": "Starlight Studio", "zh-Hans": "星光工坊" },
+  "description": {
+    "en": "Adds eight lanterns that light up at dusk.",
+    "zh-Hans": "添加 8 款黄昏时自动亮起的纸灯笼"
+  },
+  "accent": "#E78C32",
+  "icon": "assets/lantern.png",
+  "background": "assets/lanterns.webp",
+  "discord": "https://discord.gg/example",
+  "qq": "123456789"
+}
+```
+
+Commit the images and `craftengine-extension.json` to the **default branch of the same repository**.
+
+For `icon` and `background`, use paths relative to the repository root. **URLs are not supported**, including GitHub file and raw URLs for files in the same repository.
+
+| Key | Purpose and format |
+| --- | --- |
+| `name`, `author`, `description` | Project name, byline and summary. Use a language object or a single string for English |
+| `accent` | Accent color as six hexadecimal digits, `#RRGGBB` |
+| `icon` | Square image, 128–1024 px per side, up to 256 KiB |
+| `background` | 700–2800 px wide, 200–800 px high, aspect ratio 3:1 to 4:1, up to 1 MiB. Aim for 1400 × 400 px |
+| `discord`, `qq` | Shown in project details only. See “Languages, text limits and invite links” below |
+
+- Use `assets/lantern.png`. Paths such as `/assets/lantern.png` and `./assets/lantern.png` are invalid.
+- Separate directories with `/`. Names may contain ASCII letters, digits, dots, hyphens and underscores. Avoid standalone `.` or `..` segments.
+- Use PNG, JPEG or WebP files with matching extensions. The index hosts approved images. Backgrounds are cropped from the center.
+
+</details>
+
+<details>
+<summary>Languages, text limits and invite links</summary>
+
+**Translations** support English (`en`), Simplified Chinese (`zh-Hans`) or both. In the form’s **Translations** field, include any of these three keys.
+
+```json
+{
+  "name": { "zh-Hans": "纸灯笼" },
+  "author": { "zh-Hans": "星光工坊" },
+  "description": { "en": "Adds eight lanterns that light up at dusk." }
+}
+```
+
+For each language, the Wiki prefers the form’s translation, then the repository’s. Missing translations fall back to English, then the original text.
+
+**Text** must fit on a single line. Width is measured separately per language. English letters count as 1 unit. Chinese characters, fullwidth symbols and wide emoji usually count as 2.
+
+| Width | Name | Author | Description |
+| --- | ---: | ---: | ---: |
+| Suggested for cards | 22 | 18 | 72 |
+| Maximum | 120 | 100 | 500 |
+
+The final `…` counts toward the limit when the bot shortens text.
+
+**Community links** from the form take precedence. Use official HTTPS invites and avoid third-party shorteners.
+
+- Discord accepts `https://discord.gg/<code>` or `https://discord.com/invite/<code>`. Use 1–64 letters, digits, hyphens or underscores for the code. Omit query parameters.
+- QQ accepts a 5–12 digit group number starting with a nonzero digit, or one of these official links. Keep the original query parameters.
+
+```text
+https://qm.qq.com/q/<code>
+https://qm.qq.com/cgi-bin/qm/qr
+https://jq.qq.com/
+https://qun.qq.com/universal-share/share
+```
+
+</details>
+
+<details>
+<summary>Edits, automatic updates and deletions</summary>
+
+Anyone can choose **Edit** or **Delete** in the Wiki’s project details to open a prefilled form.
+
+- [Edit](https://github.com/CraftEngine-Community/craftengine-extension-indexes/issues/new?template=edit-extension.yml) the entire listing. Include all translations and links you want to keep. Clearing `Types` removes all types. Clearing manual translations or invites may reveal repository values.
+- To [delete a listing](https://github.com/CraftEngine-Community/craftengine-extension-indexes/issues/new?template=remove-extension.yml), copy the exact current URL into `Source` and explain why in `Reason` using 1–1,000 plain-text characters. The project itself stays intact.
+- If opening either form directly, find the project in the [published index](https://raw.githubusercontent.com/CraftEngine-Community/craftengine-extension-indexes/data/index.json). Fill in `Entry` as `issue@revision`, such as `42@1`.
+
+The daily scan checks all listed GitHub projects, including manual submissions. Submit an edit for changes to third-party pages.
+
+Type changes and field deletions sync automatically when they preserve manual edits. Other changes and conflicts go through review. The approved values stay visible until then.
+
+</details>
+
+## Index maintenance
+
+<details>
+<summary>Submit through Actions, review requests and resolve conflicts</summary>
+
+Collaborators with **Write, Maintain or Admin** access can approve additions and edits.
+
+1. Check the source and validation notices. For new images, download the `extension-media` artifact from the workflow run linked in the issue.
+2. Comment `/prepare`. Copy the entire draft command into a **new comment on the same issue**.
+3. Keep the draft ID on the first line. Edit the full JSON and post the comment to publish. Request a fresh draft if it expires.
+
+```text
+/merge <draft-id>
+{
+  "source": "github",
+  "url": "https://github.com/example/paper-lanterns",
+  "name": "Paper Lanterns",
+  "author": "Starlight Studio",
+  "description": "Adds eight lanterns that light up at dusk.",
+  "types": ["plugin", "paid"]
+}
+```
+
+Keep all six keys. Leave `source` and `url` unchanged. Set `types` to an array of IDs or `[]` to clear it.
+
+Omitting `translations`, `discord`, `qq` or `display` removes that field. In `display`, keep the proposed or approved image paths, or omit them.
+
+**Resolve conflicts** by comparing the previous repository value, the approved listing and the new value. Drafts keep approved values for conflicts. To switch to the new value, remove only its matching manual override.
+
+**To decline a request**, comment `/reject` or add `rejected` to close it and skip that version. To reconsider, remove the label and reopen the issue.
+
+**To submit through Actions**, run [Submit a GitHub repository](https://github.com/CraftEngine-Community/craftengine-extension-indexes/actions/workflows/add-github.yml) or [Submit an external project page](https://github.com/CraftEngine-Community/craftengine-extension-indexes/actions/workflows/add-external.yml) on `main`. The workflow sets the platform. Other inputs use lowercase form field names.
+
+Both require `source`. On GitHub, `name` defaults to the repository name. External pages require `name`.
+
+</details>
+
+<details>
+<summary>Setup, removal and recovery, blocklist and type management</summary>
+
+1. Set `main` as the default branch. Enable Issues and Actions. Allow `GITHUB_TOKEN` to use the declared `contents` and `issues` permissions.
+2. The first push runs [Sync index configuration](https://github.com/CraftEngine-Community/craftengine-extension-indexes/actions/workflows/index.yml) to create labels and the `data` branch. You can also run it manually. Restrict direct pushes while allowing workflow writes.
+3. [Discovery](https://github.com/CraftEngine-Community/craftengine-extension-indexes/actions/workflows/discover.yml) runs daily at 20:17 UTC or on demand. Preview candidates locally with `npm run preview` on Node.js 22+.
+
+| Task | What to do |
+| --- | --- |
+| Remove or restore | Only admins can review removals. Comment `/remove` on a removal issue. To restore a listing, approve a new manual submission with `/prepare` and `/merge` as an admin |
+| Unavailable repository | A 404 or 410 for the repository ID opens a removal issue. Approval rechecks the ID. Recovery or a network error keeps the listing live |
+| [Block an owner](blocklist.json) | Use `{"owners":["example"],"ownerIds":[12345678]}`. User and organization logins are case-insensitive. Account IDs are numbers. Either match skips the repository and keeps existing listings unchanged |
+| [Register a type](types.json) | Add `"tool": {"en":"Tool","zh-Hans":"工具"}`. Both labels require 1–80 characters each. IDs allow 1–50 lowercase letters, digits and hyphens, starting with a letter or digit. Reserve `craftengine-extension` for discovery |
+| Issue labels | `automated` and `manual` identify the origin. `duplicate` points to the original thread. `superseded` marks an outdated review |
+
+In `index.json` on the `data` branch, `tracking.source` holds the last confirmed repository data and `tracking.ownerId` identifies the owner.
+
+`tracking.patch` stores manual edits as a JSON Merge Patch. A `null` removes a field. Arrays are replaced in full.
+
+The Wiki reads the merged `index.bjson` and approved images in `media/`. Updates do not require a Wiki rebuild.
+
+</details>

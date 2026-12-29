@@ -1,0 +1,10 @@
+{
+  "name": "craftengine-extension-indexes",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "test": "node --test",
+    "preview": "node src/cli.mjs discover --dry-run"
+  }
+}
