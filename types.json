@@ -2,5 +2,6 @@
   "plugin": { "en": "Plugin", "zh-Hans": "插件" },
   "resourcepack": { "en": "Resource Pack", "zh-Hans": "资源包" },
   "craftengine-pack": { "en": "CE Pack", "zh-Hans": "CE 包" },
+  "tool": { "en": "Tool", "zh-Hans": "工具" },
   "paid": { "en": "Paid", "zh-Hans": "付费" }
 }

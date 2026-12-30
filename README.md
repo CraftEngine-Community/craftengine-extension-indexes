@@ -2,7 +2,7 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-This index lists community plugins, resource packs and CraftEngine Packs (CE Packs). Approved projects appear on the CraftEngine Wiki’s **Community Extensions** page.
+This index lists plugins, resource packs, CraftEngine Packs (CE Packs) and standalone tools for the CraftEngine community. Approved projects appear on the CraftEngine Wiki’s **Community Extensions** page.
 
 ## Get listed
 
@@ -11,12 +11,14 @@ This index lists community plugins, resource packs and CraftEngine Packs (CE Pac
 **Submit through GitHub Topics**
 
 1. Open your public repository and click the gear next to **About**.
-2. Add `craftengine-extension` and your type tags under **Topics**, then save. The next daily scan opens a review issue.
+2. Under **Topics**, add `craftengine-extension` and the relevant type tags. For tools such as configuration editors, use `tool`.
+3. Save your changes. The next daily scan opens a review issue.
 
 **Submit through the form**
 
 1. Open the [submission form](https://github.com/CraftEngine-Community/craftengine-extension-indexes/issues/new?template=add-extension.yml). Under **Platform**, choose `github` for a repository or `external` for a third-party page.
-2. Enter the repository or HTTPS project page under **Source**, fill in **Name** and submit the issue.
+2. Enter the repository or HTTPS project page under **Source** and the project name under **Name**.
+3. Add any relevant IDs under **Types** and submit the issue. For a web tool without a GitHub repository, choose `external` and use the `tool` tag.
 
 <details>
 <summary>Form fields and examples</summary>
@@ -45,9 +47,9 @@ Check the bot’s reply. Edit the original issue to correct required fields. The
 
 Add **Topics** one at a time. In **Types**, use commas as in `plugin, paid`, or leave it blank for **Uncategorized**.
 
-| Plugin | Resource Pack | CE Pack | Paid |
-| --- | --- | --- | --- |
-| `plugin` | `resourcepack` | `craftengine-pack` | `paid` |
+| Plugin | Resource Pack | CE Pack | Tool | Paid |
+| --- | --- | --- | --- | --- |
+| `plugin` | `resourcepack` | `craftengine-pack` | `tool` | `paid` |
 
 ## Project details and updates
 
@@ -196,7 +198,7 @@ Both require `source`. On GitHub, `name` defaults to the repository name. Extern
 | Remove or restore | Only admins can review removals. Comment `/remove` on a removal issue. To restore a listing, approve a new manual submission with `/prepare` and `/merge` as an admin |
 | Unavailable repository | A 404 or 410 for the repository ID opens a removal issue. Approval rechecks the ID. Recovery or a network error keeps the listing live |
 | [Block an owner](blocklist.json) | Use `{"owners":["example"],"ownerIds":[12345678]}`. User and organization logins are case-insensitive. Account IDs are numbers. Either match skips the repository and keeps existing listings unchanged |
-| [Register a type](types.json) | Add `"tool": {"en":"Tool","zh-Hans":"工具"}`. Both labels require 1–80 characters each. IDs allow 1–50 lowercase letters, digits and hyphens, starting with a letter or digit. Reserve `craftengine-extension` for discovery |
+| [Register a type](types.json) | Add a new entry such as `"template": {"en":"Template","zh-Hans":"模板"}`. Both labels require 1–80 characters each. IDs allow 1–50 lowercase letters, digits and hyphens, starting with a letter or digit. Reserve `craftengine-extension` for discovery |
 | Issue labels | `automated` and `manual` identify the origin. `duplicate` points to the original thread. `superseded` marks an outdated review |
 
 In `index.json` on the `data` branch, `tracking.source` holds the last confirmed repository data and `tracking.ownerId` identifies the owner.

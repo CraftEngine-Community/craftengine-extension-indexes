@@ -44,7 +44,7 @@ body:
     attributes:
       label: Types
       description: 'Separate [type IDs](https://github.com/CraftEngine-Community/craftengine-extension-indexes/blob/main/types.json) with commas. Leave blank to clear all types.'
-      placeholder: 'plugin, craftengine-pack, paid'
+      placeholder: 'tool, paid'
   - type: input
     id: author
     attributes:

@@ -10,14 +10,17 @@ import {changesFor, observe} from '../src/tracking.mjs';
 
 test('type registration drives discovery, localized labels and manual selection', () => {
   const base = {plugin: types.plugin, resourcepack: types.resourcepack};
-  const registry = checkTypes({...base, tools: {en: 'Tools', 'zh-Hans': '工具'}});
+  const registry = checkTypes({...base, tool: types.tool});
+  assert.deepEqual(registry.tool, {en: 'Tool', 'zh-Hans': '工具'});
   const project = discoveredEntry({
     id: 45, private: false, full_name: 'Owner/Tools',
-    topics: ['plugin', topic, 'java', 'tools', 'resourcepack', 'plugin'],
+    topics: ['plugin', topic, 'java', 'tool', 'resourcepack', 'plugin'],
   }, registry);
-  assert.deepEqual(project.types, ['plugin', 'resourcepack', 'tools']);
-  assert.deepEqual(parseTypes(' Plugin, resourcepack，tools   Plugin ', registry), project.types);
-  assert.throws(() => parseTypes('tools', base));
+  assert.deepEqual(project.types, ['plugin', 'resourcepack', 'tool']);
+  assert.deepEqual(parseTypes(' Plugin, resourcepack，tool   Plugin ', registry), project.types);
+  const editor = manualEntry('external', {source: 'https://example.org/editor', name: 'Pack Editor', types: 'tool'}, types);
+  assert.deepEqual(editor.types, ['tool']);
+  assert.throws(() => parseTypes('tool', base));
   assert.throws(() => parseTypes('constructor', base));
   assert.throws(() => checkTypes({[topic]: types.plugin}));
   assert.throws(() => checkTypes({newtype: {en: 'Tools'}}));

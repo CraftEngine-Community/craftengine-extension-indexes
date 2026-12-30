@@ -2,7 +2,7 @@
 
 [English](README.md) · **简体中文**
 
-这里收录社区制作的插件、资源包和 CraftEngine 包（CE 包），项目通过审核后会展示在 Wiki 的「社区扩展」页
+这里收录社区制作的插件、资源包、CraftEngine 包（CE 包）和第三方工具，项目通过审核后会展示在 Wiki 的「社区扩展」页
 
 ## 申请收录
 
@@ -11,12 +11,14 @@
 **通过 GitHub Topics 申请**
 
 1. 打开公开仓库首页，点击 **About** 旁的齿轮
-2. 在 **Topics** 添加 `craftengine-extension` 和类型标签并保存，机器人会在每日扫描时创建审核 Issue
+2. 在 **Topics** 添加 `craftengine-extension` 和对应的类型标签，配置编辑器等工具使用 `tool`
+3. 保存后，机器人会在每日扫描时创建审核 Issue
 
 **通过表单申请**
 
 1. 打开[收录表单](https://github.com/CraftEngine-Community/craftengine-extension-indexes/issues/new?template=add-extension.yml)，在 **Platform** 选择 `github`（GitHub 仓库）或 `external`（第三方页面）
-2. 在 **Source** 填仓库地址或第三方 HTTPS 项目链接，在 **Name** 填项目名称，提交 Issue
+2. 在 **Source** 填仓库地址或第三方 HTTPS 项目链接，在 **Name** 填项目名称
+3. 按需填写 **Types** 并提交 Issue，例如没有 GitHub 仓库的网页工具，平台选 `external`，类型填 `tool`
 
 <details>
 <summary>表单字段与填写示例</summary>
@@ -45,9 +47,9 @@
 
 在 **Topics** 中逐个添加标签，表单的 **Types** 用逗号分隔，如 `plugin, paid`，留空显示为「无分类」
 
-| 插件 | 资源包 | CE 包 | 付费 |
-| --- | --- | --- | --- |
-| `plugin` | `resourcepack` | `craftengine-pack` | `paid` |
+| 插件 | 资源包 | CE 包 | 工具 | 付费 |
+| --- | --- | --- | --- | --- |
+| `plugin` | `resourcepack` | `craftengine-pack` | `tool` | `paid` |
 
 ## 项目展示与更新
 
@@ -196,7 +198,7 @@ https://qun.qq.com/universal-share/share
 | 删除与恢复 | 仅 Admin 可审核删除申请，在删除 Issue 评论 `/remove`，恢复时通过新的手动申请执行 `/prepare` 和 `/merge` |
 | 仓库失效 | 仓库 ID 返回 404 或 410 时创建删除 Issue，确认时再次检查，仓库恢复或网络异常都会保留条目 |
 | [黑名单](blocklist.json) | 例如 `{"owners":["example"],"ownerIds":[12345678]}`，用户名和组织名不区分大小写，账号 ID 用数字，命中任一项即跳过，已有条目不变 |
-| [类型注册](types.json) | 例如 `"tool": {"en":"Tool","zh-Hans":"工具"}`，两种显示名各 1–80 字符，ID 只用小写字母、数字和短横线，最长 50 位，不能以短横线开头或使用 `craftengine-extension` |
+| [类型注册](types.json) | 例如 `"template": {"en":"Template","zh-Hans":"模板"}`，两种显示名各 1–80 字符，ID 只用小写字母、数字和短横线，最长 50 位，不能以短横线开头或使用 `craftengine-extension` |
 | Issue 标签 | `automated` 自动发起，`manual` 手动发起，`duplicate` 引导至原帖，`superseded` 表示旧复审已过期 |
 
 `data` 分支的 `index.json` 中，`tracking.source` 保存上次确认的仓库数据，`tracking.ownerId` 记录所有者账号 ID

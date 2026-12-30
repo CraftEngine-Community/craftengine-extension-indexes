@@ -8,7 +8,7 @@ on:
         required: true
         type: string
       types:
-        description: 'Type IDs from types.json, e.g. "plugin, paid". Leave blank for Uncategorized.'
+        description: 'Type IDs from types.json, e.g. "tool" or "plugin, paid". Leave blank for Uncategorized.'
         type: string
       name:
         description: 'Display name (defaults to the repository name). Aim for 22 width units on cards, maximum 120. An English letter counts as 1 unit, a Chinese character as 2.'

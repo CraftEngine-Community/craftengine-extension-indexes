@@ -1,4 +1,4 @@
-name: Submit an extension
+name: Submit an extension or tool
 description: Submit a GitHub project or an external page for review.
 title: "[Index] "
 labels: [manual]
@@ -12,6 +12,7 @@ body:
     id: platform
     attributes:
       label: Platform
+      description: 'Choose `github` for a repository or `external` for a third-party page, including a standalone web tool.'
       options:
         - github
         - external
@@ -37,7 +38,7 @@ body:
     attributes:
       label: Types
       description: 'Separate [type IDs](https://github.com/CraftEngine-Community/craftengine-extension-indexes/blob/main/types.json) with commas. Leave blank for Uncategorized.'
-      placeholder: 'plugin, craftengine-pack, paid'
+      placeholder: 'tool, paid'
   - type: input
     id: author
     attributes:
