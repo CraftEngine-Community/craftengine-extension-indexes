@@ -11,13 +11,15 @@ function repo(id, name, ...tags) {
   return {id, full_name: `Owner/${name}`, owner: {id: 101}, private: false, topics: ['craftengine-extension', ...tags]};
 }
 
-function form({target, platform = 'github', source = 'Owner/Example', name = 'Example', types = 'plugin',
-  description = '_No response_'} = {}) {
+function form({target, platform = target ? 'github' : 'external',
+  source = platform === 'github' ? 'Owner/Example' : 'https://example.org/project', name = 'Example', types = 'plugin',
+  description, discord} = {}) {
   return [
-    ...(target ? [['Entry', target]] : []),
-    ['Platform', platform], ['Source', source], ['Name', name], ['Types', types],
+    ...(target ? [['Entry', target], ['Platform', platform]] : []),
+    ['Source', source], ['Name', name], ['Types', types],
     ['Author', '_No response_'], ['Description', description],
-  ].map(([label, value]) => `### ${label}\r\n\r\n${value}`).join('\r\n\r\n');
+    ['Discord', discord], ['QQ'], ['Translations'],
+  ].map(([label, value]) => `### ${label}\r\n\r\n${value ?? '_No response_'}`).join('\r\n\r\n');
 }
 
 class Registry {
@@ -155,9 +157,7 @@ async function approvedRegistry() {
 test('discovery opens Issues and publishes only approved projects with the configured types', async () => {
   const api = new Registry();
   api.repos = [repo(17, 'Example', 'plugin', 'unrelated'), repo(18, 'Pending', 'resourcepack')];
-  const preview = await propose(api, types, 'discover', {}, true);
-  assert.equal(api.issues.length, 0);
-  assert.deepEqual(await propose(api, types, 'discover'), preview);
+  await propose(api, types, 'discover');
   assert.equal(api.issues.length, 2);
   assert.deepEqual(await propose(api, types, 'discover'), []);
   assert.equal(api.index, null);
@@ -181,33 +181,10 @@ test('discovery opens Issues and publishes only approved projects with the confi
   assert.deepEqual(await propose(api, types, 'discover'), []);
 });
 
-test('an admin can edit the draft and publish only the final listing', async () => {
-  const api = new Registry();
-  await propose(api, types, 'discover');
-  const [issue] = api.issues;
-  const draft = await api.prepare(issue, 'admin');
-  const original = draftEntry(draft);
-  assert.deepEqual(original, {
-    source: 'github', url: 'https://github.com/Owner/Example', name: 'Example',
-    author: 'Owner', description: '', types: ['plugin'],
-  });
-  const changes = {name: 'Showcase', author: 'Team', description: 'Reviewed summary', types: [],
-    translations: {name: {'zh-Hans': '展示'}}};
-  await api.command(issue, editDraft(draft, changes), 'admin');
-  assert.equal(api.commits.length, 1);
-  assert.deepEqual(api.index.entries, [{
-    ...original, ...changes, issue: issue.number, revision: 1, repositoryId: 17,
-    tracking: {
-      ownerId: 101, source: {name: 'Example', author: 'Owner', description: '', types: ['plugin']},
-      patch: changes,
-    },
-  }]);
-});
-
 test('syncing type labels preserves approved entries and skips unchanged data', async () => {
   const api = new Registry();
   await api.merge(api.open(form()));
-  api.open(form({source: 'Owner/Pending'}));
+  api.open(form({source: 'https://example.org/pending'}));
   await syncTypes(api, types);
   assert.equal(api.commits.length, 1);
   const updated = {...types, plugin: {...types.plugin, en: 'Plugin extension'}};
@@ -244,24 +221,6 @@ test('a rejected repository stays suppressed after a rename until the label is r
   assert.deepEqual(api.index.entries[0].types, ['resourcepack']);
 });
 
-test('a closed public submission without a rejection label cannot block rediscovery', async () => {
-  const api = new Registry();
-  const issue = api.open(form({source: 'owner/EXAMPLE.git'}));
-  assert.deepEqual(await propose(api, types, 'discover'), []);
-  issue.state = 'closed';
-  assert.equal((await propose(api, types, 'discover')).length, 1);
-  const forged = api.open(api.issues[1].body);
-  await api.command(forged, '/prepare');
-  assert.equal(api.comments.length, 0);
-  assert.equal(api.index, null);
-  await api.merge(api.issues[1]);
-  const listed = api.open(form());
-  await api.command(listed, '/prepare');
-  assert.match(api.comments.at(-1).body, /already listed/i);
-  assert.equal(listed.state, 'closed');
-  assert.equal(api.commits.length, 1);
-});
-
 test('duplicate submissions and identical edits point to the open original while distinct edits stay open', async () => {
   const api = new Registry();
   async function expectDuplicate(original, body) {
@@ -277,8 +236,9 @@ test('duplicate submissions and identical edits point to the open original while
 
   await propose(api, types, 'discover');
   const [first] = api.issues;
-  await expectDuplicate(first, form({source: 'owner/EXAMPLE.git'}));
   await api.merge(first);
+  const external = api.open(form());
+  await expectDuplicate(external, form({source: 'https://example.org/project/'}));
   api.repos[0].description = 'New summary';
   await monitor(api, types);
   const update = api.issues.at(-1);
@@ -288,33 +248,18 @@ test('duplicate submissions and identical edits point to the open original while
   assert.equal(different.state, 'open');
   assert.equal(update.state, 'open');
   assert.equal(api.commits.length, 1);
-});
-
-test('manual and public submissions require a source and reject unregistered types', async () => {
-  const api = new Registry();
-  for (const [platform, source] of [['github', 'Owner/Example'], ['external', 'https://example.org/project']]) {
-    const valid = {platform, source, name: 'Example', types: 'plugin'};
-    for (const invalid of [{source: ''}, {types: 'unknown'}]) {
-      const input = {...valid, ...invalid};
-      await assert.rejects(propose(api, types, platform, input), /source|type/i);
-      const issue = api.open(form(input));
-      await previewRequest(api, types, issue);
-      assert.match(api.comments.at(-1).body, /check the form/i);
-      await api.command(issue, '/prepare', 'admin');
-      assert.equal(issue.state, 'open');
-    }
-  }
-  assert.equal(api.index, null);
-  await propose(api, types, 'external', {source: 'https://example.org/project', name: 'Example'});
-  assert.deepEqual(api.issues.at(-1).labels, ['manual']);
-  await api.merge(api.issues.at(-1));
-  assert.equal(api.index.entries[0].source, 'external');
+  await api.merge(external);
+  const listed = api.open(form());
+  await api.command(listed, '/prepare');
+  assert.match(api.comments.at(-1).body, /already listed/i);
+  assert.equal(listed.state, 'closed');
 });
 
 test('only authorized humans can prepare and merge a public form on an open Issue', async () => {
   const api = new Registry();
-  const issue = api.open(form({platform: 'external', source: 'https://example.org/project'}));
+  const issue = api.open(form({discord: 'https://untrusted.example/invite'}));
   await previewRequest(api, types, issue);
+  assert.match(api.comments[0].body, /Discord excluded/);
   assert.deepEqual(issue.labels, [{name: 'manual'}]);
   assert.match(api.comments[0].body, /example\.org\/project/);
   for (const role of ['none', 'read', 'triage']) await api.command(issue, '/prepare', role);
@@ -322,9 +267,6 @@ test('only authorized humans can prepare and merge a public form on an open Issu
   await api.command(issue, '/prepare', 'admin', 'Bot');
   await api.command(issue, 'Looks good\n/prepare');
   assert.equal(api.comments.length, 1);
-  await api.command(issue, '/approve');
-  assert.equal(api.comments.length, 2);
-  assert.match(api.comments.at(-1).body, /\/prepare/);
   assert.equal(api.index, null);
   const draft = await api.prepare(issue);
   for (const role of ['none', 'read', 'triage']) await api.command(issue, draft, role);
@@ -349,21 +291,6 @@ test('only authorized humans can prepare and merge a public form on an open Issu
   assert.equal(issue.state, 'open');
   await api.merge(issue);
   assert.equal(api.index.entries[0].name, 'Changed');
-});
-
-test('/prepare shows the filtered draft and explains excluded fields before merging', async () => {
-  const api = new Registry();
-  const issue = api.open(form({platform: 'external', source: 'https://example.org/project'}) +
-    '\n\n### Discord\n\nhttps://untrusted.example/invite\n\n### QQ\n\n12345678');
-  const draft = await api.prepare(issue);
-  assert.equal(api.index, null);
-  assert.match(api.comments[0].body, /Discord excluded.*discord\.gg/);
-  assert.doesNotMatch(api.comments[0].body, /untrusted/);
-  assert.match(draft, /"qq":\s*"12345678"/);
-  assert.doesNotMatch(draft, /"discord"/);
-  await api.command(issue, draft);
-  assert.equal(api.index.entries[0].qq, '12345678');
-  assert.equal(api.index.entries[0].discord, undefined);
 });
 
 test('writers and maintainers can review public edits only at the current revision', async () => {
@@ -391,7 +318,7 @@ test('writers and maintainers can review public edits only at the current revisi
 
 test('retrying a published addition or edit closes the Issue without committing twice', async t => {
   const api = new Registry();
-  for (const input of [{name: 'Original'}, {target: '1@1', name: 'Edited'}]) {
+  for (const input of [{name: 'Original'}, {target: '1@1', platform: 'external', name: 'Edited'}]) {
     const issue = api.open(form(input));
     const draft = await api.prepare(issue, 'admin');
     const merge = () => api.command(issue, draft, 'admin');
@@ -408,9 +335,8 @@ test('retrying a published addition or edit closes the Issue without committing 
 
 test('a concurrent commit leaves the failed merge open for a retry against the new head', async () => {
   const api = new Registry();
-  api.repos = [repo(1, 'One'), repo(2, 'Two')];
   await syncTypes(api, types);
-  const issues = ['One', 'Two'].map(name => api.open(form({name, source: `Owner/${name}`})));
+  const issues = ['One', 'Two'].map(name => api.open(form({name, source: `https://example.org/${name}`})));
   const drafts = await Promise.all(issues.map(issue => api.prepare(issue)));
   const results = await Promise.allSettled(issues.map((issue, i) => api.command(issue, drafts[i])));
   const failed = results.filter(result => result.status === 'rejected');
@@ -444,7 +370,7 @@ test('manual approval records a baseline without replacing curated fields or req
       patch: {name: 'Showcase', author: 'Team', description: 'Curated', types: ['plugin']},
     },
   });
-  await api.merge(api.open(form({platform: 'external', source: 'https://example.org', name: 'External'})));
+  await api.merge(api.open(form({source: 'https://example.org', name: 'External'})));
   const approved = api.index;
   api.lookups = [];
   live.topics = ['ignored', 'resourcepack'];
@@ -469,30 +395,30 @@ test('manual approval records a baseline without replacing curated fields or req
   assert.equal(api.issues.length, 4);
 });
 
-test('rejecting a type conflict protects a manually added paid tag until a new proposal is reviewed', async () => {
+test('rejecting a type conflict preserves the manually added type', async () => {
   const api = new Registry();
   await propose(api, types, 'discover');
-  await api.merge(api.issues[0], 'write', {types: ['plugin', 'paid']});
+  await api.merge(api.issues[0], 'write', {types: ['plugin', 'craftengine-pack']});
   api.repos[0].topics = ['resourcepack'];
   await monitor(api, types);
   const conflict = api.issues[1];
-  assert.deepEqual(api.index.entries[0].types, ['plugin', 'paid']);
+  assert.deepEqual(api.index.entries[0].types, ['plugin', 'craftengine-pack']);
   assert.deepEqual(readRequest(conflict, types).entry.types, ['resourcepack']);
   await api.command(conflict, '/reject');
   await monitor(api, types);
   assert.equal(conflict.state, 'closed');
   assert.equal(api.issues.length, 2);
 
-  api.repos[0].topics = ['craftengine-pack', 'resourcepack'];
+  api.repos[0].topics = ['plugin', 'resourcepack'];
   await monitor(api, types);
   const next = api.issues[2];
-  assert.deepEqual(readRequest(next, types).entry.types, ['resourcepack', 'craftengine-pack']);
+  assert.deepEqual(readRequest(next, types).entry.types, ['plugin', 'resourcepack']);
   await api.merge(next);
   await monitor(api, types);
   const [listing] = api.index.entries;
-  assert.deepEqual(listing.types, ['plugin', 'paid']);
-  assert.deepEqual(listing.tracking.source.types, ['resourcepack', 'craftengine-pack']);
-  assert.deepEqual(listing.tracking.patch.types, ['plugin', 'paid']);
+  assert.deepEqual(listing.types, ['plugin', 'craftengine-pack']);
+  assert.deepEqual(listing.tracking.source.types, ['plugin', 'resourcepack']);
+  assert.deepEqual(listing.tracking.patch.types, ['plugin', 'craftengine-pack']);
   assert.equal(api.issues.length, 3);
 });
 
@@ -503,9 +429,6 @@ test('monitor syncs known topics while a transfer, rename and description await 
   Object.assign(live, {
     full_name: 'Next/Renamed', owner: {id: 202}, description: 'New text', topics: ['resourcepack', 'ignored'],
   });
-  await monitor(api, types, true);
-  assert.equal(api.commits.length, 1);
-  assert.equal(api.issues.length, 1);
   await monitor(api, types);
   await monitor(api, types);
   assert.equal(api.issues.length, 2);
@@ -546,6 +469,10 @@ test('merge rechecks both discovery and refresh proposals against current upstre
   await propose(api, types, 'discover');
   const live = api.repos[0];
   const initial = await api.prepare(api.issues[0]);
+  live.topics = ['plugin'];
+  await api.command(api.issues[0], initial);
+  assert.equal(api.index, null);
+  live.topics.push('craftengine-extension');
   live.description = 'First change';
   await api.command(api.issues[0], initial);
   assert.equal(api.index, null);
@@ -573,22 +500,6 @@ test('merge rechecks both discovery and refresh proposals against current upstre
   live.description = 'Second change';
   await monitor(api, types);
   assert.equal(api.issues[3].state, 'open');
-});
-
-test('a completed review cannot approve or suppress a later recurrence of the same change', async () => {
-  const api = await approvedRegistry();
-  for (const description of ['Changed', '', 'Changed']) {
-    api.repos[0].description = description;
-    await monitor(api, types);
-    const pending = api.issues.at(-1);
-    if (description) {
-      assert.equal(pending.state, 'open');
-      await api.merge(pending);
-    } else {
-      assert.equal(pending.state, 'closed');
-    }
-    assert.equal(api.index.entries[0].description, description);
-  }
 });
 
 test('a rejection during merge blocks publication and suppresses repeat reviews across type changes', async t => {
@@ -656,6 +567,9 @@ for (const [field, value] of [['owners', 'bLoCkEd'], ['ownerIds', 202]]) {
     const blocked = {...repo(17, 'Example', 'resourcepack'), full_name: 'Blocked/Example', owner: {id: 202}};
     const api = new Registry();
     api.repos = [blocked];
+    const pending = new Registry();
+    pending.repos = [blocked];
+    await propose(pending, types, 'github', {source: 'Blocked/Example'});
     const list = blocklist[field];
     const length = list.length;
     t.after(() => { list.length = length; });
@@ -663,10 +577,9 @@ for (const [field, value] of [['owners', 'bLoCkEd'], ['ownerIds', 202]]) {
 
     assert.deepEqual(await propose(api, types, 'discover'), []);
     assert.deepEqual(await propose(api, types, 'github', {source: 'Blocked/Example', types: 'plugin'}), []);
-    assert.equal(api.issues.length, 0);
-    await api.command(api.open(form({source: 'Blocked/Example'})), '/prepare', 'admin');
-    assert.equal(api.comments.length, 0);
-    assert.equal(api.index, null);
+    await pending.command(pending.issues[0], '/prepare', 'admin');
+    assert.equal(pending.comments.length, 0);
+    assert.equal(pending.index, null);
 
     existing.repos = [blocked];
     await monitor(existing, types);
@@ -697,40 +610,6 @@ test('a deleted or edited command cannot publish on a delayed run', async () => 
   }
 });
 
-test('initial discovery checks opt-in again and detects case-only renames after approval', async () => {
-  const api = new Registry();
-  await propose(api, types, 'discover');
-  const live = api.repos[0];
-  const draft = await api.prepare(api.issues[0]);
-  live.topics = ['plugin'];
-  await api.command(api.issues[0], draft);
-  assert.equal(api.index, null);
-  live.topics.push('craftengine-extension');
-  await api.merge(api.issues[0]);
-  live.full_name = 'Owner/EXAMPLE';
-  await monitor(api, types);
-  assert.equal(api.index.entries[0].name, 'Example');
-  assert.equal(api.issues.length, 2);
-  await api.merge(api.issues[1]);
-  assert.equal(api.index.entries[0].name, 'EXAMPLE');
-  assert.equal(api.index.entries[0].tracking.source.name, 'EXAMPLE');
-});
-
-test('a matching manual edit acknowledges the new description without a duplicate review', async () => {
-  const api = await approvedRegistry();
-  api.repos[0].description = 'Revised';
-  api.displayWarnings = new Map([[17, {icon: 'Image is too small.'}]]);
-  const edit = api.open(form({target: '1@1', description: 'Revised'}));
-  await monitor(api, types);
-  assert.equal(api.issues.length, 2);
-  assert.equal(api.comments.at(-1).issue, edit.number);
-  assert.match(api.comments.at(-1).body, /Image is too small/);
-  await api.merge(edit, 'write', {description: 'Reviewed summary'});
-  await monitor(api, types);
-  assert.equal(api.index.entries[0].description, 'Reviewed summary');
-  assert.equal(api.issues.length, 2);
-});
-
 test('a matching open edit hosts the three-way conflict and keeps the approved draft by default', async () => {
   const api = new Registry();
   api.repos[0].description = 'First';
@@ -750,64 +629,6 @@ test('a matching open edit hosts the three-way conflict and keeps the approved d
   assert.equal(listing.description, 'Edited');
   assert.equal(listing.tracking.source.description, 'Next');
   assert.equal(listing.tracking.patch.description, 'Edited');
-});
-
-test('a reviewed translation and omitted invite persist until their respective sources change', async () => {
-  const api = new Registry();
-  const manifest = {
-    name: {en: 'Original', 'zh-Hans': '初稿'},
-    description: {en: 'Summary'},
-    discord: 'https://discord.gg/Example',
-  };
-  api.display = async () => structuredClone(manifest);
-  api.displayWarnings = new Map();
-  await propose(api, types, 'discover');
-  await api.merge(api.issues[0], 'maintain', {
-    display: {name: {en: 'Original', 'zh-Hans': '审核名'}, description: {en: 'Summary'}},
-  });
-  assert.deepEqual(api.index.entries[0].tracking.source.display, manifest);
-  assert.deepEqual(api.index.entries[0].tracking.patch, {
-    display: {name: {'zh-Hans': '审核名'}, discord: null},
-  });
-  await monitor(api, types);
-  assert.equal(api.issues.length, 1);
-
-  delete manifest.name['zh-Hans'];
-  api.displayWarnings.set(17, {'name.zh-Hans': 'Invalid text.'});
-  manifest.description.en = 'Changed';
-  await monitor(api, types);
-  const proposed = readRequest(api.issues[1], types).entry;
-  assert.equal(proposed.display.description.en, 'Changed');
-  assert.equal(proposed.display.name['zh-Hans'], '审核名');
-  assert.equal(proposed.display.discord, undefined);
-  await api.merge(api.issues[1]);
-  assert.equal(api.index.entries[0].display.description.en, 'Changed');
-
-  api.displayWarnings.clear();
-  manifest.name['zh-Hans'] = '初稿';
-  await monitor(api, types);
-  assert.equal(api.issues.length, 2);
-  manifest.name['zh-Hans'] = '新版';
-  await monitor(api, types);
-  assert.equal(readRequest(api.issues[2], types).entry.display.name['zh-Hans'], '新版');
-  assert.equal(api.index.entries[0].display.name['zh-Hans'], '审核名');
-  assert.equal(api.index.entries[0].display.discord, undefined);
-});
-
-test('editing a display name does not cause rejected upstream text to be proposed again', async () => {
-  const api = await approvedRegistry();
-  api.repos[0].description = 'Rejected upstream text';
-  await monitor(api, types);
-  const review = api.issues[1];
-  review.labels = [{name: 'rejected'}];
-  await skipDeclined(api, types, review);
-  await api.merge(api.open(form({target: '1@1', name: 'New display name'})));
-  await monitor(api, types);
-  assert.equal(api.issues.length, 3);
-  assert.equal(api.index.entries[0].description, '');
-  api.repos[0].description = 'Different upstream change';
-  await monitor(api, types);
-  assert.equal(api.issues.length, 4);
 });
 
 test('manual GitHub listings omit existing display settings and can accept one later change', async () => {

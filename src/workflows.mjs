@@ -8,7 +8,7 @@ import {closeDuplicate, sameEdit} from './duplicates.mjs';
 import {createRequest, hasLabel, isDeclined, labelSubmission} from './labels.mjs';
 import {
   applyRequest, conflictNote, fieldNotice, filterNote, instructions, issueFor, parseCommand, readRequest, refreshIssue,
-  removalIssue, removalProblem,
+  removalIssue, removalProblem, restorationNote,
 } from './requests.mjs';
 import {stageReviewMedia} from './review-media.mjs';
 import {changeKey, changesFor, confirmSource, observe, observeDisplay, reviewConflicts} from './tracking.mjs';
@@ -441,7 +441,7 @@ export async function review(api, types, {issue, comment: trigger}) {
   if (request.removal && !command.remove) {
     return comment(api, issue.number, 'Use `/remove` on its own to remove the listing.');
   }
-  if (command.legacy || command.invalid) {
+  if (command.invalid) {
     return comment(api, issue.number, 'Use `/prepare` to generate a draft. Post the complete `/merge` command and edited JSON in a new comment to publish.');
   }
   // Retry safely if the previous run committed but failed to close the Issue.
@@ -449,9 +449,8 @@ export async function review(api, types, {issue, comment: trigger}) {
       removed.some(item => item.request === issue.number)) {
     return close(api, issue.number, 'completed');
   }
-  if (removed.some(item => item.issue === issue.number)) {
-    return comment(api, issue.number, 'This listing was removed. Submit a new manual request to restore it.');
-  }
+  const priorRemoval = removed.find(item => item.issue === issue.number);
+  if (priorRemoval) return comment(api, issue.number, restorationNote(priorRemoval));
   if (await closeDuplicate(api, live, request, state, types)) return;
   if (request.removal) {
     const problem = removalProblem(current, request);
@@ -496,7 +495,7 @@ export async function review(api, types, {issue, comment: trigger}) {
   const previous = removedProject(removed, next);
   if (previous) {
     if (request.target || request.discovered || issue.number <= previous.request) {
-      return comment(api, issue.number, 'This project was removed. Submit a new manual request to restore it.');
+      return comment(api, issue.number, restorationNote(next));
     }
     if (permission !== 'admin') return comment(api, issue.number, 'Only admins can restore a removed project.');
     state.removed = removed.filter(item => item !== previous);
@@ -505,7 +504,7 @@ export async function review(api, types, {issue, comment: trigger}) {
   let reviewingSource = !!request.refresh;
   if (repo) {
     if (request.discovered && !repo.topics.includes(topic)) {
-      return comment(api, issue.number, 'The discovery topic has been removed. Please use a manual submission.');
+      return comment(api, issue.number, `Restore the \`${topic}\` topic on the public repository, then retry this review.`);
     }
     const sameRepository = current?.repositoryId === repo.id;
     const source = await readSource(api, repo, types, sameRepository ? current : undefined);

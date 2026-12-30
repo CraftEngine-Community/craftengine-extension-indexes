@@ -20,7 +20,7 @@ body:
     id: platform
     attributes:
       label: Platform
-      description: 'Enter github or external.'
+      description: 'Keep the listed platform (`github` or `external`).'
       placeholder: github
     validations:
       required: true
@@ -28,7 +28,7 @@ body:
     id: source
     attributes:
       label: Source
-      description: 'Enter owner/repo, a GitHub repository URL or an external HTTPS project URL.'
+      description: 'Keep the listed GitHub URL or enter the updated HTTPS project page for an external site. The daily scan detects repository renames and transfers.'
       placeholder: 'https://github.com/owner/repo'
     validations:
       required: true
@@ -44,7 +44,7 @@ body:
     attributes:
       label: Types
       description: 'Separate [type IDs](https://github.com/CraftEngine-Community/craftengine-extension-indexes/blob/main/types.json) with commas. Leave blank to clear all types.'
-      placeholder: 'tool, paid'
+      placeholder: 'resourcepack, craftengine-pack'
   - type: input
     id: author
     attributes:

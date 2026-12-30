@@ -1,7 +1,7 @@
 import {isDeepStrictEqual} from 'node:util';
 import {checkEntry, identityKeys, removedProject} from './catalog.mjs';
 import {hasLabel, isDeclined} from './labels.mjs';
-import {applyRequest, readRequest, removalProblem} from './requests.mjs';
+import {applyRequest, editSourceProblem, readRequest, removalProblem} from './requests.mjs';
 
 function sameProject(a, b) {
   if (a.repositoryId && b.repositoryId) return a.repositoryId === b.repositoryId;
@@ -10,6 +10,7 @@ function sameProject(a, b) {
 
 function proposedEdit(request, current, types) {
   if (!current || request.target?.issue !== current.issue || request.target.revision !== current.revision) return;
+  if (editSourceProblem(current, request)) return;
   const entry = applyRequest([current], request, current.issue);
   const result = checkEntry(entry, types);
   result.types.sort();

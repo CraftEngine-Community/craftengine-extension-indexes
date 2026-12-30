@@ -1,15 +1,16 @@
 import {checkEntry, identityKeys, manualSubmission} from './catalog.mjs';
-import {checkCommunity, retainFiltered} from './display.mjs';
+import {retainFiltered} from './display.mjs';
 import {approvedPath, reviewConflicts} from './tracking.mjs';
 
 const entryLabel = 'Entry';
 const fields = {
-  platform: 'Platform',
   source: 'Source',
   name: 'Name',
   types: 'Types',
   author: 'Author',
   description: 'Description',
+  discord: 'Discord',
+  qq: 'QQ',
 };
 const bot = 'github-actions[bot]';
 
@@ -31,7 +32,7 @@ function mediaReview({display}, previous) {
 }
 
 const fieldNames = {
-  ...fields, discord: 'Discord', qq: 'QQ', icon: 'Icon', background: 'Background',
+  ...fields, icon: 'Icon', background: 'Background',
   accent: 'Accent color', manifest: 'Display settings', translations: 'Translations',
   types: 'Unknown types', unknown: 'Unsupported fields', githubDescription: 'GitHub description',
 };
@@ -149,21 +150,12 @@ function parseForm(body, types) {
       return {target, removal: {source, reason}};
     }
   }
+  const platform = target ? take('Platform') : 'external';
   const input = Object.fromEntries(Object.entries(fields).map(([key, label]) => [key, take(label)]));
   if (!input.name) throw new Error('Provide a project name.');
-  // Older forms ended at Description or QQ. Only explicit blanks clear existing values.
-  const hasCommunity = sections.length > 0;
-  if (hasCommunity) {
-    input.discord = take('Discord');
-    input.qq = take('QQ');
-  }
-  if (sections.length) input.translations = take('Translations', true);
+  input.translations = take('Translations', true);
   if (sections.length) throw new Error('Unexpected Issue form sections.');
-  return {
-    ...manualSubmission(input.platform, input, types), target,
-    ...(target && !hasCommunity && {keepCommunity: true}),
-    ...(target && input.translations === undefined && {keepTranslations: true}),
-  };
+  return {...manualSubmission(platform, input, types), target};
 }
 
 export function readRequest(issue, types) {
@@ -205,7 +197,7 @@ export function readRequest(issue, types) {
     }
     return {entry, discovered: kind === 'discover'};
   }
-  if (body.startsWith(`### ${entryLabel}`) || body.startsWith(`### ${fields.platform}`)) {
+  if (body.startsWith(`### ${entryLabel}`) || body.startsWith(`### ${fields.source}`)) {
     const request = parseForm(body, types);
     if (request.removal && issue.user?.login === bot) throw new Error('Missing automated removal data.');
     return request;
@@ -219,7 +211,6 @@ export function parseCommand(body) {
   if (body === '/remove') return {remove: true};
   if (body === '/reject') return {reject: true};
   if (body === '/prepare') return {prepare: true};
-  if (/^\/approve(?:[ \t]+[^\r\n]+)?$/i.test(body)) return {legacy: true};
   const merge = /^\/merge[ \t]+([1-9]\d*)[ \t]*\n([\s\S]+)$/.exec(body);
   if (merge && Number.isSafeInteger(Number(merge[1]))) return {draft: Number(merge[1]), json: merge[2]};
   return /^\/merge(?:\s|$)/.test(body) ? {invalid: true} : null;
@@ -244,9 +235,23 @@ export function removalIssue(current, automatic) {
       automatic && 'GitHub returned 404 or 410 for the repository ID. The project may have been deleted or made private. Approval checks the ID again.',
       '```json\n' + JSON.stringify(data, null, 2) + '\n```',
       'Only repository admins can remove a listing. Comment `/remove` on its own to delist this project or `/reject` to keep it listed.',
-      'Automatic discovery skips removed projects. Restoring one requires a new manual submission and admin approval.',
+      restorationNote(current),
     ].filter(Boolean).join('\n\n'),
   };
+}
+
+export function restorationNote({repositoryId}) {
+  return repositoryId
+    ? 'To restore a removed repository, ask a maintainer to submit it through GitHub Actions for admin review.'
+    : 'To restore a removed project, submit its third-party page again for admin review.';
+}
+
+export function editSourceProblem(current, {entry, refresh}) {
+  if (entry.source !== current.source) return 'Keep the original platform when editing a listing.';
+  if (entry.source !== 'github') return;
+  if (refresh ? entry.repositoryId !== current.repositoryId : entry.url.toLowerCase() !== current.url.toLowerCase()) {
+    return 'Keep the listed GitHub repository URL. The daily scan detects renames and transfers.';
+  }
 }
 
 export function applyRequest(entries, request, number) {
@@ -255,6 +260,8 @@ export function applyRequest(entries, request, number) {
   if (target && current?.revision !== target.revision) {
     throw new Error('Entry changed. Open a fresh edit link on the Wiki.');
   }
+  const problem = current && editSourceProblem(current, request);
+  if (problem) throw new Error(problem);
   const keys = identityKeys(entry);
   if (entries.some(item => item !== current && identityKeys(item).some(key => keys.includes(key)))) {
     throw new Error('Already listed. Use the edit form.');
@@ -270,10 +277,6 @@ export function applyRequest(entries, request, number) {
     if (request.warnings) {
       const retained = retainFiltered(next, current, request.warnings);
       Object.assign(next, retained);
-    }
-    if (request.keepTranslations && current.translations) next.translations = current.translations;
-    if (request.keepCommunity && identityKeys(current).some(key => keys.includes(key))) {
-      Object.assign(next, checkCommunity(current));
     }
     if (current.repositoryId && current.url.toLowerCase() === entry.url.toLowerCase()) {
       next.repositoryId = current.repositoryId;

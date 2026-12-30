@@ -50,14 +50,13 @@ function githubSource(input) {
 }
 
 function externalSource(input) {
+  const githubGuide = `For GitHub repositories, add \`${topic}\` under **About → Topics** for automatic discovery.`;
   if (!/^https:\/\/[^/\\\s]/i.test(input) || input.includes('\\') || !URL.canParse(input)) {
-    throw new Error('Invalid source. Enter a full HTTPS project URL.');
+    throw new Error(`Invalid source. Enter a full HTTPS project URL. ${githubGuide}`);
   }
   const url = new URL(input);
-  if (url.username || url.password ||
-      /(^|\.)github\.com\.?$/i.test(url.hostname)) {
-    throw new Error('Use an HTTPS project page outside GitHub, without credentials');
-  }
+  if (/(^|\.)github\.com\.*$/i.test(url.hostname)) throw new Error(githubGuide);
+  if (url.username || url.password) throw new Error('Use an HTTPS project page without credentials.');
   return text(url.href, 'source URL', 2048);
 }
 

@@ -2,42 +2,42 @@
 
 [English](README.md) · **简体中文**
 
-这里收录社区制作的插件、资源包、CraftEngine 包（CE 包）和第三方工具，项目通过审核后会展示在 Wiki 的「社区扩展」页
+这里收录社区制作的插件、资源包、CraftEngine 包（CE 包）等项目，审核通过后会展示在 Wiki 的「社区扩展」页
 
 ## 申请收录
 
-先[查找已有申请](https://github.com/CraftEngine-Community/craftengine-extension-indexes/issues)，已提交的项目请在原帖补充信息，新项目任选一种方式申请
+如果已有[正在审核的申请](https://github.com/CraftEngine-Community/craftengine-extension-indexes/issues?q=is%3Aissue+is%3Aopen+-label%3Arejected)，请直接在对应的 Issue 下补充信息
 
-**通过 GitHub Topics 申请**
+**GitHub 仓库 · 自动索引**
 
 1. 打开公开仓库首页，点击 **About** 旁的齿轮
-2. 在 **Topics** 添加 `craftengine-extension` 和对应的类型标签，配置编辑器等工具使用 `tool`
-3. 保存后，机器人会在每日扫描时创建审核 Issue
+2. 在 **Topics** 中添加 `craftengine-extension`，再按需添加[类型标签](#类型标签)，例如附带资源包的插件可以同时添加 `plugin` 和 `resourcepack`
+3. 保存设置即可，无需填表，机器人每天扫描一次，发现新项目后会创建审核 Issue
 
-**通过表单申请**
+收录后直接在仓库更新简介、Topics 或 `craftengine-extension.json`，机器人会自动检查变更，无需重新申请
 
-1. 打开[收录表单](https://github.com/CraftEngine-Community/craftengine-extension-indexes/issues/new?template=add-extension.yml)，在 **Platform** 选择 `github`（GitHub 仓库）或 `external`（第三方页面）
-2. 在 **Source** 填仓库地址或第三方 HTTPS 项目链接，在 **Name** 填项目名称
-3. 按需填写 **Types** 并提交 Issue，例如没有 GitHub 仓库的网页工具，平台选 `external`，类型填 `tool`
+**第三方网站 · 手动申请**
+
+1. 打开[第三方网站收录表单](https://github.com/CraftEngine-Community/craftengine-extension-indexes/issues/new?template=add-extension.yml)，在 **Source** 填写项目页面的 HTTPS 链接，在 **Name** 填写项目名称
+2. 按需填写 **Types** 等信息，例如附带资源包的 CE 包填 `resourcepack, craftengine-pack`，然后提交 Issue
+
+网站内容有变动时，请在 Wiki 中打开项目详情，选择「修改」提交更新
 
 <details>
-<summary>表单字段与填写示例</summary>
+<summary>第三方网站收录表单填写示例</summary>
 
 表单内容会公开，请勿填写密钥或私人链接
 
 | 字段 | 填写说明 | 示例 |
 | --- | --- | --- |
-| `Platform` 必填 | 选择来源平台 | `github` 或 `external` |
-| `Source` 必填 | 公开仓库的 `所有者/仓库名` 或完整网址，第三方填不含登录凭据的 HTTPS 项目页，上限 2048 字符 | `example/paper-lanterns` 或 `https://example.org/lanterns` |
+| `Source` 必填 | 第三方网站上的 HTTPS 项目页，不含登录凭据，上限 2048 字符 | `https://example.org/lanterns` |
 | `Name` 必填 | 项目展示名 | 纸灯笼 |
 | `Types` | 填写[类型 ID](types.json)，无需加 `craftengine-extension` | `resourcepack, craftengine-pack` |
-| `Author` | 作者或团队署名，GitHub 留空时使用仓库所有者 | 星光工坊 |
+| `Author` | 作者或团队署名 | 星光工坊 |
 | `Description` | 用一行说清项目能做什么 | 添加 8 款黄昏时自动亮起的纸灯笼 |
 | `Discord` | 官方邀请链接 | `https://discord.gg/example` |
 | `QQ` | 群号或官方入群链接 | `123456789` |
 | `Translations` | 只填要翻译的字段，直接粘贴 JSON | `{"name":{"en":"Paper Lanterns"}}` |
-
-手动申请不会自动导入已有的展示配置，首次收录时会记录仓库现状，供后续比对
 
 提交后查看机器人回复，必填项有误请修改原 Issue，文本超限会截短，无效的可选字段会被跳过并注明原因
 
@@ -45,7 +45,7 @@
 
 ## 类型标签
 
-在 **Topics** 中逐个添加标签，表单的 **Types** 用逗号分隔，如 `plugin, paid`，留空显示为「无分类」
+在 **Topics** 中逐个添加标签，表单的 **Types** 用逗号分隔，如 `plugin, resourcepack`，留空显示为「无分类」
 
 | 插件 | 资源包 | CE 包 | 工具 | 付费 |
 | --- | --- | --- | --- | --- |
@@ -137,15 +137,22 @@ https://qun.qq.com/universal-share/share
 <details>
 <summary>已收录项目的修改、自动更新与删除</summary>
 
-任何人都可以在 Wiki 项目详情里选择**修改**或**删除**，表单会带入条目信息
+**在 GitHub 仓库中更新**
 
-- [修改](https://github.com/CraftEngine-Community/craftengine-extension-indexes/issues/new?template=edit-extension.yml)时核对整张表，保留需要的译文和链接，清空 `Types` 会移除全部类型，清空手填译文或社群信息后可能再次显示仓库值
+机器人每天检查所有已收录的 GitHub 仓库，包括由维护者补录的仓库
+
+- 在 **About** 中修改简介和 **Topics**，在默认分支根目录的 `craftengine-extension.json` 中更新展示名称、译文、图片或社群链接
+- 类型变更和字段删除与人工修改无冲突时会自动同步，移除全部类型标签后显示「无分类」
+- 仓库改名、转移、新增或替换内容，以及与人工修改冲突的变更都会触发复审，相关字段在审核通过前保留原值
+
+**在 Wiki 中提交修改或删除申请**
+
+任何人都可以在 Wiki 中打开 GitHub 或第三方网站的项目详情，选择**修改**或**删除**，表单会带入条目信息
+
+- [修改](https://github.com/CraftEngine-Community/craftengine-extension-indexes/issues/new?template=edit-extension.yml)时保留原有的 `Platform`，GitHub 仓库保留已收录的 `Source`，第三方网站可填写新的 HTTPS 项目链接
+- 核对整张表，保留需要的译文和链接，清空 `Types` 会移除全部类型，清空手填译文或社群信息后可能再次显示仓库值
 - [删除](https://github.com/CraftEngine-Community/craftengine-extension-indexes/issues/new?template=remove-extension.yml)时在 `Source` 原样填写当前完整网址，`Reason` 填 1–1000 字的纯文本理由，仅移除索引条目
 - 直接填表时，在[已发布的索引](https://raw.githubusercontent.com/CraftEngine-Community/craftengine-extension-indexes/data/index.json)找到项目，用 `issue@revision` 填写 `Entry`，如 `42@1`
-
-所有已收录的 GitHub 仓库都会每日检查，包括手动申请的项目，第三方页面有变动时请提交修改
-
-无冲突的类型变化和字段删除会自动同步，其他变更或冲突会提交复审，期间保留已审核的内容
 
 </details>
 
@@ -168,7 +175,7 @@ https://qun.qq.com/universal-share/share
   "name": "Paper Lanterns",
   "author": "Starlight Studio",
   "description": "Adds eight lanterns that light up at dusk.",
-  "types": ["plugin", "paid"]
+  "types": ["resourcepack", "craftengine-pack"]
 }
 ```
 
@@ -180,9 +187,12 @@ https://qun.qq.com/universal-share/share
 
 **拒绝**　评论 `/reject` 或添加 `rejected` 标签可关闭申请并跳过同一版本，重新审核时移除标签并重新打开 Issue
 
-**手动收录**　在 `main` 运行 [GitHub 收录](https://github.com/CraftEngine-Community/craftengine-extension-indexes/actions/workflows/add-github.yml)或[第三方收录](https://github.com/CraftEngine-Community/craftengine-extension-indexes/actions/workflows/add-external.yml)，平台由工作流指定，其余参数与表单同名，参数名使用小写
+**维护者补录**　在 Actions 中选择对应的工作流，点击 **Run workflow**，分支选 `main`，提交后在生成的 Issue 中审核
 
-两者都要填 `source`，GitHub 可省略 `name` 并使用仓库名，第三方必须填 `name`
+- [GitHub 仓库](https://github.com/CraftEngine-Community/craftengine-extension-indexes/actions/workflows/add-github.yml)只能通过此工作流手动补录，`source` 填 `所有者/仓库名` 或完整仓库链接，`name` 和 `author` 留空时使用仓库名和所有者
+- [第三方网站](https://github.com/CraftEngine-Community/craftengine-extension-indexes/actions/workflows/add-external.yml)的 `source` 填 HTTPS 项目链接，`name` 填项目名称
+
+其余参数对应收录表单中的同名字段，参数名使用小写，补录 GitHub 仓库时使用手填的展示信息，首次收录时记录仓库现状供后续比对
 
 </details>
 
@@ -198,7 +208,7 @@ https://qun.qq.com/universal-share/share
 | 删除与恢复 | 仅 Admin 可审核删除申请，在删除 Issue 评论 `/remove`，恢复时通过新的手动申请执行 `/prepare` 和 `/merge` |
 | 仓库失效 | 仓库 ID 返回 404 或 410 时创建删除 Issue，确认时再次检查，仓库恢复或网络异常都会保留条目 |
 | [黑名单](blocklist.json) | 例如 `{"owners":["example"],"ownerIds":[12345678]}`，用户名和组织名不区分大小写，账号 ID 用数字，命中任一项即跳过，已有条目不变 |
-| [类型注册](types.json) | 例如 `"template": {"en":"Template","zh-Hans":"模板"}`，两种显示名各 1–80 字符，ID 只用小写字母、数字和短横线，最长 50 位，不能以短横线开头或使用 `craftengine-extension` |
+| [类型注册](types.json) | 参考已有的 `"plugin": {"en":"Plugin","zh-Hans":"插件"}` 添加新类型，两种显示名各 1–80 字符，ID 只用小写字母、数字和短横线，最长 50 位，不能以短横线开头或使用 `craftengine-extension` |
 | Issue 标签 | `automated` 自动发起，`manual` 手动发起，`duplicate` 引导至原帖，`superseded` 表示旧复审已过期 |
 
 `data` 分支的 `index.json` 中，`tracking.source` 保存上次确认的仓库数据，`tracking.ownerId` 记录所有者账号 ID

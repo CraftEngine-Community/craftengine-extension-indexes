@@ -8,22 +8,19 @@ import {issueFor, parseCommand, readRequest} from '../src/requests.mjs';
 import {readDisplay, retainFiltered} from '../src/display.mjs';
 import {changesFor, observe} from '../src/tracking.mjs';
 
-test('type registration drives discovery, localized labels and manual selection', () => {
+test('discovery and manual selection use the registered types', () => {
   const base = {plugin: types.plugin, resourcepack: types.resourcepack};
-  const registry = checkTypes({...base, tool: types.tool});
-  assert.deepEqual(registry.tool, {en: 'Tool', 'zh-Hans': '工具'});
+  const registry = checkTypes({...base, 'craftengine-pack': types['craftengine-pack']});
   const project = discoveredEntry({
-    id: 45, private: false, full_name: 'Owner/Tools',
-    topics: ['plugin', topic, 'java', 'tool', 'resourcepack', 'plugin'],
+    id: 45, private: false, full_name: 'Owner/Lanterns',
+    topics: ['plugin', topic, 'java', 'craftengine-pack', 'resourcepack', 'plugin'],
   }, registry);
-  assert.deepEqual(project.types, ['plugin', 'resourcepack', 'tool']);
-  assert.deepEqual(parseTypes(' Plugin, resourcepack，tool   Plugin ', registry), project.types);
-  const editor = manualEntry('external', {source: 'https://example.org/editor', name: 'Pack Editor', types: 'tool'}, types);
-  assert.deepEqual(editor.types, ['tool']);
-  assert.throws(() => parseTypes('tool', base));
+  assert.deepEqual(project.types, ['plugin', 'resourcepack', 'craftengine-pack']);
+  assert.deepEqual(parseTypes(' Plugin, resourcepack，craftengine-pack   Plugin ', registry), project.types);
+  assert.throws(() => parseTypes('craftengine-pack', base));
   assert.throws(() => parseTypes('constructor', base));
   assert.throws(() => checkTypes({[topic]: types.plugin}));
-  assert.throws(() => checkTypes({newtype: {en: 'Tools'}}));
+  assert.throws(() => checkTypes({plugin: {en: 'Plugin'}}));
 });
 
 test('manual sources are explicit, normalized and compared without contacting their hosts', () => {

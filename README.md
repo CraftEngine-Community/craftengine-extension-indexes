@@ -2,42 +2,42 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-This index lists plugins, resource packs, CraftEngine Packs (CE Packs) and standalone tools for the CraftEngine community. Approved projects appear on the CraftEngine Wiki’s **Community Extensions** page.
+This index lists community projects such as plugins, resource packs and CraftEngine Packs (CE Packs). Approved projects appear on the CraftEngine Wiki’s **Community Extensions** page.
 
 ## Get listed
 
-[Check open requests](https://github.com/CraftEngine-Community/craftengine-extension-indexes/issues) first. Add details to an existing request or choose one of the two methods below for a new project.
+If your project has an [open submission](https://github.com/CraftEngine-Community/craftengine-extension-indexes/issues?q=is%3Aissue+is%3Aopen+-label%3Arejected), add any details to that issue.
 
-**Submit through GitHub Topics**
+**GitHub repositories · Automatic discovery**
 
 1. Open your public repository and click the gear next to **About**.
-2. Under **Topics**, add `craftengine-extension` and the relevant type tags. For tools such as configuration editors, use `tool`.
-3. Save your changes. The next daily scan opens a review issue.
+2. Under **Topics**, add `craftengine-extension` and any relevant [type tags](#type-tags). For a plugin that includes a resource pack, add both `plugin` and `resourcepack`.
+3. Save your changes. The daily scan opens a review issue for each new project. No form is needed.
 
-**Submit through the form**
+Once listed, update the repository description, Topics or `craftengine-extension.json` directly. The bot checks for changes daily.
 
-1. Open the [submission form](https://github.com/CraftEngine-Community/craftengine-extension-indexes/issues/new?template=add-extension.yml). Under **Platform**, choose `github` for a repository or `external` for a third-party page.
-2. Enter the repository or HTTPS project page under **Source** and the project name under **Name**.
-3. Add any relevant IDs under **Types** and submit the issue. For a web tool without a GitHub repository, choose `external` and use the `tool` tag.
+**Third-party websites · Manual submission**
+
+1. Open the [external project form](https://github.com/CraftEngine-Community/craftengine-extension-indexes/issues/new?template=add-extension.yml). Enter the HTTPS project page URL under **Source** and the project name under **Name**.
+2. Add any relevant **Types**, such as `resourcepack, craftengine-pack` for a CE Pack that includes a resource pack, and submit the issue.
+
+When the website changes, open the project on the Wiki and choose **Edit** to update the listing.
 
 <details>
-<summary>Form fields and examples</summary>
+<summary>External project form fields and examples</summary>
 
 All fields are public. Keep secrets and private links out of the form.
 
 | Field | What to enter | Example |
 | --- | --- | --- |
-| `Platform` (required) | Where the project is hosted | `github` or `external` |
-| `Source` (required) | Public `owner/repo` or full repository URL, or an external HTTPS project page without credentials. Limit of 2,048 characters | `example/paper-lanterns` or `https://example.org/lanterns` |
+| `Source` (required) | HTTPS project page on a third-party website without credentials. Limit of 2,048 characters | `https://example.org/lanterns` |
 | `Name` (required) | Project display name | Paper Lanterns |
 | `Types` | [Registered type IDs](types.json). Omit `craftengine-extension` | `resourcepack, craftengine-pack` |
-| `Author` | Author or team. Defaults to the repository owner on GitHub | Starlight Studio |
+| `Author` | Author or team | Starlight Studio |
 | `Description` | What the project does, in one line | Adds eight lanterns that light up at dusk. |
 | `Discord` | Official invite link | `https://discord.gg/example` |
 | `QQ` | Group number or official invite link | `123456789` |
 | `Translations` | Paste JSON for the fields you want to translate | `{"name":{"zh-Hans":"纸灯笼"}}` |
-
-Manual submissions do not import existing display settings. On approval, the index records the current repository values for future comparisons.
 
 Check the bot’s reply. Edit the original issue to correct required fields. The bot explains any shortened text or skipped optional fields.
 
@@ -45,7 +45,7 @@ Check the bot’s reply. Edit the original issue to correct required fields. The
 
 ## Type tags
 
-Add **Topics** one at a time. In **Types**, use commas as in `plugin, paid`, or leave it blank for **Uncategorized**.
+Add **Topics** one at a time. In **Types**, use commas as in `plugin, resourcepack`, or leave it blank for **Uncategorized**.
 
 | Plugin | Resource Pack | CE Pack | Tool | Paid |
 | --- | --- | --- | --- | --- |
@@ -137,15 +137,22 @@ https://qun.qq.com/universal-share/share
 <details>
 <summary>Edits, automatic updates and deletions</summary>
 
-Anyone can choose **Edit** or **Delete** in the Wiki’s project details to open a prefilled form.
+**Update a GitHub repository**
 
-- [Edit](https://github.com/CraftEngine-Community/craftengine-extension-indexes/issues/new?template=edit-extension.yml) the entire listing. Include all translations and links you want to keep. Clearing `Types` removes all types. Clearing manual translations or invites may reveal repository values.
+The daily scan checks all listed GitHub repositories, including those added by maintainers.
+
+- Edit the description and **Topics** under **About**. Update the display name, translations, images or invites in `craftengine-extension.json` at the root of the default branch.
+- Type changes and field removals sync automatically when they preserve manual edits. Removing all type tags leaves the listing **Uncategorized**.
+- Renames, transfers, new or replaced content and conflicts with manual edits trigger review. Affected fields keep their approved values until then.
+
+**Request an edit or removal on the Wiki**
+
+Anyone can open a GitHub or external project on the Wiki and choose **Edit** or **Delete** to open a prefilled form.
+
+- When [editing](https://github.com/CraftEngine-Community/craftengine-extension-indexes/issues/new?template=edit-extension.yml), keep the original `Platform` and the listed GitHub URL. For an external site, you can update `Source` to the new HTTPS page.
+- Include all translations and links you want to keep. Clearing `Types` removes all types. Clearing manual translations or invites may reveal repository values.
 - To [delete a listing](https://github.com/CraftEngine-Community/craftengine-extension-indexes/issues/new?template=remove-extension.yml), copy the exact current URL into `Source` and explain why in `Reason` using 1–1,000 plain-text characters. The project itself stays intact.
 - If opening either form directly, find the project in the [published index](https://raw.githubusercontent.com/CraftEngine-Community/craftengine-extension-indexes/data/index.json). Fill in `Entry` as `issue@revision`, such as `42@1`.
-
-The daily scan checks all listed GitHub projects, including manual submissions. Submit an edit for changes to third-party pages.
-
-Type changes and field deletions sync automatically when they preserve manual edits. Other changes and conflicts go through review. The approved values stay visible until then.
 
 </details>
 
@@ -168,7 +175,7 @@ Collaborators with **Write, Maintain or Admin** access can approve additions and
   "name": "Paper Lanterns",
   "author": "Starlight Studio",
   "description": "Adds eight lanterns that light up at dusk.",
-  "types": ["plugin", "paid"]
+  "types": ["resourcepack", "craftengine-pack"]
 }
 ```
 
@@ -180,9 +187,12 @@ Omitting `translations`, `discord`, `qq` or `display` removes that field. In `di
 
 **To decline a request**, comment `/reject` or add `rejected` to close it and skip that version. To reconsider, remove the label and reopen the issue.
 
-**To submit through Actions**, run [Submit a GitHub repository](https://github.com/CraftEngine-Community/craftengine-extension-indexes/actions/workflows/add-github.yml) or [Submit an external project page](https://github.com/CraftEngine-Community/craftengine-extension-indexes/actions/workflows/add-external.yml) on `main`. The workflow sets the platform. Other inputs use lowercase form field names.
+**Maintainer submissions** use GitHub Actions. Choose **Run workflow** on `main` and review the resulting issue.
 
-Both require `source`. On GitHub, `name` defaults to the repository name. External pages require `name`.
+- [Submit a GitHub repository](https://github.com/CraftEngine-Community/craftengine-extension-indexes/actions/workflows/add-github.yml) is the only way to add a repository manually. Set `source` to `owner/repo` or the full GitHub URL. The defaults for `name` and `author` are the repository name and owner.
+- [Submit an external project page](https://github.com/CraftEngine-Community/craftengine-extension-indexes/actions/workflows/add-external.yml) requires the HTTPS project URL in `source` and the project name in `name`.
+
+Other inputs use lowercase form field names. For manual GitHub submissions, the index publishes the reviewed inputs and records the current repository values for future comparisons.
 
 </details>
 
@@ -198,7 +208,7 @@ Both require `source`. On GitHub, `name` defaults to the repository name. Extern
 | Remove or restore | Only admins can review removals. Comment `/remove` on a removal issue. To restore a listing, approve a new manual submission with `/prepare` and `/merge` as an admin |
 | Unavailable repository | A 404 or 410 for the repository ID opens a removal issue. Approval rechecks the ID. Recovery or a network error keeps the listing live |
 | [Block an owner](blocklist.json) | Use `{"owners":["example"],"ownerIds":[12345678]}`. User and organization logins are case-insensitive. Account IDs are numbers. Either match skips the repository and keeps existing listings unchanged |
-| [Register a type](types.json) | Add a new entry such as `"template": {"en":"Template","zh-Hans":"模板"}`. Both labels require 1–80 characters each. IDs allow 1–50 lowercase letters, digits and hyphens, starting with a letter or digit. Reserve `craftengine-extension` for discovery |
+| [Register a type](types.json) | Follow the format of the existing entry `"plugin": {"en":"Plugin","zh-Hans":"插件"}`. Both labels require 1–80 characters each. IDs allow 1–50 lowercase letters, digits and hyphens, starting with a letter or digit. Reserve `craftengine-extension` for discovery |
 | Issue labels | `automated` and `manual` identify the origin. `duplicate` points to the original thread. `superseded` marks an outdated review |
 
 In `index.json` on the `data` branch, `tracking.source` holds the last confirmed repository data and `tracking.ownerId` identifies the owner.

@@ -1,29 +1,22 @@
-name: Submit an extension or tool
-description: Submit a GitHub project or an external page for review.
+name: Submit a project from a third-party website
+description: For GitHub repositories, add the craftengine-extension topic for automatic discovery.
 title: "[Index] "
 labels: [manual]
 body:
   - type: markdown
     attributes:
       value: |
-        Check [open requests](https://github.com/CraftEngine-Community/craftengine-extension-indexes/issues) for your project first.
+        **GitHub repository?** Add `craftengine-extension` under **About → Topics** in your public repository.
+        The daily scan will open a review issue for you.
+
+        Use this form for projects hosted on other sites. If there is an [open request](https://github.com/CraftEngine-Community/craftengine-extension-indexes/issues?q=is%3Aissue+is%3Aopen+-label%3Arejected) for your project, add your details there.
         Use public project information only. English letters count as 1 width unit and Chinese characters usually count as 2.
-  - type: dropdown
-    id: platform
-    attributes:
-      label: Platform
-      description: 'Choose `github` for a repository or `external` for a third-party page, including a standalone web tool.'
-      options:
-        - github
-        - external
-    validations:
-      required: true
   - type: input
     id: source
     attributes:
       label: Source
-      description: 'Enter owner/repo, a GitHub repository URL or an external HTTPS project URL.'
-      placeholder: 'https://github.com/owner/repo'
+      description: 'Enter the full HTTPS URL of the project page on the third-party website.'
+      placeholder: 'https://example.org/project'
     validations:
       required: true
   - type: input
@@ -38,7 +31,7 @@ body:
     attributes:
       label: Types
       description: 'Separate [type IDs](https://github.com/CraftEngine-Community/craftengine-extension-indexes/blob/main/types.json) with commas. Leave blank for Uncategorized.'
-      placeholder: 'tool, paid'
+      placeholder: 'resourcepack, craftengine-pack'
   - type: input
     id: author
     attributes:
