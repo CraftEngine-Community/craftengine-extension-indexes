@@ -21,6 +21,8 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    outputs:
+      published_sha: ${{ steps.publish.outputs.published_sha }}
     concurrency:
       group: extension-index
       queue: max
@@ -32,6 +34,20 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      - run: node src/cli.mjs sync
+      - id: publish
+        run: node src/cli.mjs sync
         env:
           GITHUB_TOKEN: ${{ github.token }}
+
+  refresh:
+    needs: sync
+    if: ${{ !cancelled() && needs.sync.outputs.published_sha != '' }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/edgeone.yml
+    with:
+      published_sha: ${{ needs.sync.outputs.published_sha }}
+    secrets:
+      EDGEONE_ZONE_ID: ${{ secrets.EDGEONE_ZONE_ID }}
+      TENCENT_SECRET_ID: ${{ secrets.TENCENT_SECRET_ID }}
+      TENCENT_SECRET_KEY: ${{ secrets.TENCENT_SECRET_KEY }}

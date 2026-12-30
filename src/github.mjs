@@ -46,7 +46,7 @@ function repositoryProblem(repo) {
   }
 }
 
-async function readBytes(response, limit) {
+export async function readBytes(response, limit) {
   const chunks = [];
   let size = 0;
   try {
@@ -278,13 +278,17 @@ export class GitHub {
     return {sha, index};
   }
 
+  async readTransport(sha, maxBytes) {
+    return this.#request('GET', this.#repoPath(`/contents/${transportPath}`), {
+      query: {ref: requireSha(sha)}, raw: true, maxBytes,
+    });
+  }
+
   // Backfill or re-encode the derived file without changing the approved JSON snapshot.
   async syncTransport(expectedHead, index) {
     const bytes = encodeTransport(index);
     try {
-      const current = await this.#request('GET', this.#repoPath(`/contents/${transportPath}`), {
-        query: {ref: requireSha(expectedHead)}, raw: true, maxBytes: bytes.length,
-      });
+      const current = await this.readTransport(expectedHead, bytes.length);
       if (current?.equals(bytes)) return;
     } catch (error) {
       if (error.status !== 404) throw error;

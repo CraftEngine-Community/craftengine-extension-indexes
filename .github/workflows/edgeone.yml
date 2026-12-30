@@ -1,0 +1,59 @@
+name: Refresh EdgeOne index
+
+on:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      published_sha:
+        required: true
+        type: string
+    secrets:
+      EDGEONE_ZONE_ID:
+        required: false
+      TENCENT_SECRET_ID:
+        required: false
+      TENCENT_SECRET_KEY:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  refresh:
+    if: github.repository == 'CraftEngine-Community/craftengine-extension-indexes' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      MANUAL_REFRESH: ${{ inputs.published_sha == '' }}
+    concurrency:
+      group: extension-index-edgeone
+      queue: max
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Wait for GitHub Raw to serve the published index
+        id: origin
+        run: node src/edgeone.mjs origin
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PUBLISHED_SHA: ${{ inputs.published_sha }}
+          CONFIGURED: ${{ secrets.EDGEONE_ZONE_ID != '' && secrets.TENCENT_SECRET_ID != '' && secrets.TENCENT_SECRET_KEY != '' }}
+      - name: Purge the index URL
+        if: steps.origin.outputs.ready_sha != ''
+        id: purge
+        run: node src/edgeone.mjs purge
+        env:
+          EDGEONE_ZONE_ID: ${{ secrets.EDGEONE_ZONE_ID }}
+          TENCENT_SECRET_ID: ${{ secrets.TENCENT_SECRET_ID }}
+          TENCENT_SECRET_KEY: ${{ secrets.TENCENT_SECRET_KEY }}
+      - name: Verify the mirrored index
+        if: steps.purge.outputs.submitted == 'true'
+        run: node src/edgeone.mjs verify
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PUBLISHED_SHA: ${{ steps.origin.outputs.ready_sha }}

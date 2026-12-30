@@ -9,15 +9,16 @@ permissions:
   contents: write
   issues: write
 
-concurrency:
-  group: extension-index
-  queue: max
-
 jobs:
   propose:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      published_sha: ${{ steps.publish.outputs.published_sha }}
+    concurrency:
+      group: extension-index
+      queue: max
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -29,7 +30,8 @@ jobs:
       - run: node src/cli.mjs discover
         env:
           GITHUB_TOKEN: ${{ github.token }}
-      - run: node src/cli.mjs monitor
+      - id: publish
+        run: node src/cli.mjs monitor
         if: '!cancelled()'
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -40,3 +42,16 @@ jobs:
           path: ${{ runner.temp }}/extension-media
           if-no-files-found: ignore
           overwrite: true
+
+  refresh:
+    needs: propose
+    if: ${{ !cancelled() && needs.propose.outputs.published_sha != '' }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/edgeone.yml
+    with:
+      published_sha: ${{ needs.propose.outputs.published_sha }}
+    secrets:
+      EDGEONE_ZONE_ID: ${{ secrets.EDGEONE_ZONE_ID }}
+      TENCENT_SECRET_ID: ${{ secrets.TENCENT_SECRET_ID }}
+      TENCENT_SECRET_KEY: ${{ secrets.TENCENT_SECRET_KEY }}

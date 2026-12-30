@@ -1,3 +1,4 @@
+import {appendFileSync} from 'node:fs';
 import {isDeepStrictEqual} from 'node:util';
 import {blockedEntry, blockedRepo, blockedSubmission} from './blocklist.mjs';
 import {checkEntry, checkIndex, discoveredEntry, identityKeys, manualSubmission, removalRecord, removedProject, topic} from './catalog.mjs';
@@ -32,6 +33,13 @@ async function publish(api, {sha, index, entries, removed}, types, message) {
 function reportPublication(commit, entries) {
   console.log(`Published ${entries.length} extensions at ${commit.sha}`);
   if (!commit.verified) console.warn('GitHub did not report a verified signature for this commit.');
+  if (process.env.GITHUB_OUTPUT && /^[0-9a-f]{40}$/.test(commit.sha)) {
+    try {
+      appendFileSync(process.env.GITHUB_OUTPUT, `published_sha=${commit.sha}\n`);
+    } catch {
+      annotate('warning', 'Index published, but the cache refresh job could not be notified.');
+    }
+  }
   return commit.sha;
 }
 
