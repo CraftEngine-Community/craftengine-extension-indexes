@@ -76,7 +76,7 @@ export async function closeDuplicate(api, issue, request, state, types, edited =
   }
   const message = original
     ? `Duplicate of #${original.number}\n\nPlease continue the discussion in #${original.number}. This request will be closed.`
-    : 'Already listed. To propose a change, open the project in the [extension directory](https://momirealms.net/craft-engine-wiki/extensions) and choose **Edit**.';
+    : 'Already listed. To propose a change, go to **Community Extensions** on the CraftEngine Wiki, open the project and choose **Edit**.';
   let posted = false;
   if (hasLabel(live, 'duplicate')) {
     for await (const reply of api.pages(path + '/comments')) {
