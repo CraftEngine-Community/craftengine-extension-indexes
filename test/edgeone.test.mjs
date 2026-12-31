@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {purgeIndex, waitForIndex} from '../src/edgeone.mjs';
+import {gitBlobSha} from '../src/github.mjs';
 
 const config = {EDGEONE_ZONE_ID: 'zone-example', TENCENT_SECRET_ID: 'example-id', TENCENT_SECRET_KEY: 'example'};
 
@@ -31,14 +32,29 @@ test('HTTP success with a rejected purge is not treated as a submitted task', as
   }), {message: 'Could not complete the EdgeOne purge request.'});
 });
 
+const bytes = Buffer.from([0, 0xff, 0x80]);
+const blob = {sha: gitBlobSha(bytes), size: bytes.length};
+
 test('only a matching Raw file for the current data commit can trigger a purge', async () => {
   const api = {
-    get: async () => ({object: {sha: 'current'}}),
-    readTransport: async () => Buffer.from('new'),
+    get: async path => path.startsWith('/git/commits/') ? {parents: []} : {object: {sha: 'current'}},
+    transportBlob: async sha => sha === 'previous' ? {...blob, sha: 'old'} : blob,
   };
-  const replies = ['old', 'new'];
+  const replies = ['old', bytes];
   const get = async () => new Response(replies.shift());
   assert.equal(await waitForIndex(api, 'origin', 'current', get, async () => {}), 'current');
   assert.equal(replies.length, 0);
-  assert.equal(await waitForIndex(api, 'origin', 'previous', async () => new Response('new')), undefined);
+  assert.equal(await waitForIndex(api, 'origin', 'previous', async () => new Response(bytes)), undefined);
+});
+
+test('an unchanged blob skips automatic polling but allows a manual refresh and verification', async t => {
+  const api = {
+    get: async path => path === '/git/commits/current' ? {parents: [{sha: 'previous'}]} : {object: {sha: 'current'}},
+    transportBlob: async () => blob,
+  };
+  const get = t.mock.fn(async () => new Response(bytes));
+  assert.equal(await waitForIndex(api, 'origin', 'current', get), undefined);
+  assert.equal(get.mock.callCount(), 0);
+  assert.equal(await waitForIndex(api, 'origin', '', get), 'current');
+  assert.equal(await waitForIndex(api, 'verify', 'current', get, async () => {}), 'current');
 });

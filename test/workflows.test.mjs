@@ -754,8 +754,10 @@ test('rejections follow the source revision, and matching values resume normal u
   await monitor(api, types);
   assert.equal(api.issues.length, 3);
 
+  const published = api.index.updatedAt;
   manifest.name.en = 'Reviewed';
   await monitor(api, types);
+  assert.equal(api.index.updatedAt, published);
   assert.equal(api.issues.length, 3);
   assert.equal(api.index.entries[0].revision, 2);
   manifest.name.en = 'A';

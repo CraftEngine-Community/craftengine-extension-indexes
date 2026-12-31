@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {GitHub} from '../src/github.mjs';
+import {GitHub, gitBlobSha} from '../src/github.mjs';
 import {encodeTransport, transportPath} from '../src/transport.mjs';
 
 const repository = 'Owner/registry';
@@ -199,6 +199,20 @@ test('initial publication commits JSON and compressed data together without pare
 });
 
 const commitResult = signature => ({data: {createCommitOnBranch: {commit: {oid: sha, signature}}}});
+
+test('transport sync writes only for a missing or changed blob at the observed head', async () => {
+  const bytes = encodeTransport(index);
+  const file = {path: transportPath, type: 'blob', sha: gitBlobSha(bytes), size: bytes.length};
+  const {github, calls} = mock([{tree: [file]}]);
+  assert.equal(await github.syncTransport(head, index), undefined);
+  assert.deepEqual(calls.map(call => call.pathname), [`/repos/Owner/registry/git/trees/${head}`]);
+  for (const tree of [[], [{...file, sha: blob}]]) {
+    const update = mock([{tree}, commitResult(null)]);
+    assert.equal((await update.github.syncTransport(head, index)).sha, sha);
+    assert.deepEqual(update.calls[1].body.variables.input.fileChanges.additions, [{path: transportPath, contents: compressed}]);
+  }
+  await assert.rejects(mock([{tree: [], truncated: true}]).github.syncTransport(head, index), /Incomplete/);
+});
 
 test('updates require the observed head and check the reported GitHub signature', async () => {
   const {github, calls} = mock([commitResult({isValid: true, wasSignedByGitHub: true})]);

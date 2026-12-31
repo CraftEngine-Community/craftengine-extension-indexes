@@ -23,17 +23,21 @@ async function load(api) {
 }
 
 async function publish(api, {sha, index, entries, removed}, types, message) {
-  const next = {...index, version: 1, updatedAt: new Date().toISOString(), types, entries};
+  // Updating a repository baseline alone doesn't advance the public listing revision.
+  const updateTransport = !index || !isDeepStrictEqual(index.types, types) || entries.length !== index.entries.length ||
+    entries.some(({issue, revision}, i) => issue !== index.entries[i].issue || revision !== index.entries[i].revision);
+  const updatedAt = updateTransport ? new Date().toISOString() : index.updatedAt;
+  const next = {...index, version: 1, updatedAt, types, entries};
   if (removed.length || index?.removed) next.removed = removed;
   checkIndex(next);
-  const commit = await api.writeIndex(sha, next, message);
-  return reportPublication(commit, entries);
+  const commit = await api.writeIndex(sha, next, message, {updateTransport});
+  return reportPublication(commit, entries, updateTransport);
 }
 
-function reportPublication(commit, entries) {
+function reportPublication(commit, entries, updateTransport = true) {
   console.log(`Published ${entries.length} extensions at ${commit.sha}`);
   if (!commit.verified) console.warn('GitHub did not report a verified signature for this commit.');
-  if (process.env.GITHUB_OUTPUT && /^[0-9a-f]{40}$/.test(commit.sha)) {
+  if (updateTransport && process.env.GITHUB_OUTPUT && /^[0-9a-f]{40}$/.test(commit.sha)) {
     try {
       appendFileSync(process.env.GITHUB_OUTPUT, `published_sha=${commit.sha}\n`);
     } catch {
@@ -48,6 +52,7 @@ export async function syncTypes(api, types) {
   if (!isDeepStrictEqual(state.index?.types, types)) return publish(api, state, types, 'Sync extension types');
   const commit = await api.syncTransport(state.sha, state.index);
   if (commit) return reportPublication(commit, state.entries);
+  console.log('index.bjson is unchanged. Skipping publication and cache refresh.');
 }
 
 // Only a successful read can establish that the author removed the manifest.

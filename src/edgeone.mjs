@@ -1,7 +1,7 @@
 import {createHash, createHmac} from 'node:crypto';
 import {appendFileSync} from 'node:fs';
 import {setTimeout as sleep} from 'node:timers/promises';
-import {GitHub, readBytes} from './github.mjs';
+import {GitHub, gitBlobSha, readBytes} from './github.mjs';
 
 const repository = 'CraftEngine-Community/craftengine-extension-indexes';
 const raw = `https://raw.githubusercontent.com/${repository}/data/index.bjson`;
@@ -62,11 +62,18 @@ export async function purgeIndex({EDGEONE_ZONE_ID: zone, TENCENT_SECRET_ID: id, 
 export async function waitForIndex(api, phase, publishedSha, get = fetch, pause = sleep) {
   const head = async () => (await api.get('/git/ref/heads/data')).object.sha;
   const sha = publishedSha || await head();
-  const expected = await api.readTransport(sha, 16 * 1024 * 1024);
-  if (!expected?.length) throw new Error('Could not read the published index.bjson.');
+  const expected = await api.transportBlob(sha);
+  if (!expected?.size || expected.size > 16 * 1024 * 1024) throw new Error('Could not read the published index.bjson.');
+  const origin = phase === 'origin';
+  if (origin && publishedSha) {
+    const {parents} = await api.get(`/git/commits/${sha}`);
+    if (parents.length && (await api.transportBlob(parents[0].sha))?.sha === expected.sha) {
+      console.log('index.bjson is unchanged. Skipping the automatic refresh.');
+      return;
+    }
+  }
 
   // Check the same public URLs used by EdgeOne and the Wiki, including their normal caches.
-  const origin = phase === 'origin';
   const url = origin ? raw : mirror;
   const delays = origin ? [0, 5, 15, 30, 60, 60, 60, 60, 25] : [3, 5, 10, 15, 30];
   for (const seconds of delays) {
@@ -74,16 +81,17 @@ export async function waitForIndex(api, phase, publishedSha, get = fetch, pause 
     let bytes;
     try {
       const response = await get(url, {redirect: 'error', signal: AbortSignal.timeout(8000)});
-      if (response.status === 200) bytes = await readBytes(response, expected.length);
+      if (response.status === 200) bytes = await readBytes(response, expected.size);
       else await response.body?.cancel();
     } catch {
       // Retry transient failures within the same bounded propagation window.
     }
-    if (await head() !== sha) {
+    const latest = await head();
+    if (latest !== sha && (await api.transportBlob(latest))?.sha !== expected.sha) {
       console.log('A newer index has been published. Skipping this revision.');
       return;
     }
-    if (bytes?.equals(expected)) {
+    if (bytes && gitBlobSha(bytes) === expected.sha) {
       console.log(`${origin ? 'GitHub Raw' : 'EdgeOne'} serves index.bjson from ${sha}.`);
       return sha;
     }

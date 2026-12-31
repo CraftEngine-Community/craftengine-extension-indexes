@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import {blocked} from './blocklist.mjs';
 import {checkDisplay, DisplayFileError, imagePath, readDisplay} from './display.mjs';
 import {encodeTransport, transportPath} from './transport.mjs';
@@ -59,6 +60,10 @@ export async function readBytes(response, limit) {
     throw new Error('Could not read file from GitHub');
   }
   return size > limit ? null : Buffer.concat(chunks);
+}
+
+export function gitBlobSha(bytes) {
+  return createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
 }
 
 function binaryFile(path, bytes) {
@@ -278,27 +283,29 @@ export class GitHub {
     return {sha, index};
   }
 
-  async readTransport(sha, maxBytes) {
-    return this.#request('GET', this.#repoPath(`/contents/${transportPath}`), {
-      query: {ref: requireSha(sha)}, raw: true, maxBytes,
-    });
+  // The Contents API can transcode binary data. Compare the Git object ID from the root tree instead.
+  async transportBlob(sha) {
+    const {tree, truncated} = await this.get(`/git/trees/${requireSha(sha)}`);
+    if (truncated || !Array.isArray(tree)) throw new Error('Incomplete Git tree for the index');
+    const file = tree.find(entry => entry.path === transportPath);
+    if (!file) return;
+    if (file.type !== 'blob' || !Number.isSafeInteger(file.size) || file.size < 0) {
+      throw new Error('Expected a Git blob for index.bjson');
+    }
+    return {sha: requireSha(file.sha), size: file.size};
   }
 
   // Backfill or re-encode the derived file without changing the approved JSON snapshot.
   async syncTransport(expectedHead, index) {
     const bytes = encodeTransport(index);
-    try {
-      const current = await this.readTransport(expectedHead, bytes.length);
-      if (current?.equals(bytes)) return;
-    } catch (error) {
-      if (error.status !== 404) throw error;
-    }
+    const current = await this.transportBlob(expectedHead);
+    if (current?.sha === gitBlobSha(bytes)) return;
     return this.#commitChanges(expectedHead, 'Sync compressed extension index', {
       additions: [binaryFile(transportPath, bytes)],
     });
   }
 
-  async writeIndex(expectedHead, index, message) {
+  async writeIndex(expectedHead, index, message, {updateTransport = true} = {}) {
     requireIndexObject(index);
     if (typeof message !== 'string' || !message.trim() || /[\r\n\0]/.test(message)) {
       throw new TypeError('Expected a single-line commit message');
@@ -308,7 +315,7 @@ export class GitHub {
     // A monitor run may also hold images for pending reviews. Only publish new approved references.
     const previous = this.#published?.sha === expectedHead ? this.#published.files : null;
     const referenced = referencedMedia(index);
-    const binaries = [binaryFile(transportPath, encodeTransport(index))];
+    const binaries = updateTransport ? [binaryFile(transportPath, encodeTransport(index))] : [];
     for (const [file, field] of referenced) {
       if (previous?.has(file)) continue;
       const bytes = this.media.get(file);
