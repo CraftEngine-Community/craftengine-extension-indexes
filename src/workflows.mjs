@@ -165,8 +165,13 @@ async function reportOnce(api, number, note) {
   await comment(api, number, note);
 }
 
-function matchesSourceEdit(request, listed, proposal, ownerId, types) {
+function matchesSourceEdit(request, listed, proposal, ownerId, types, rejected = false) {
   if (!proposal || request.target?.issue !== listed.issue) return false;
+  // A topic sync can advance the listing revision without changing a declined description.
+  if (rejected && request.target.revision < listed.revision && proposal.description !== listed.description &&
+      isDeepStrictEqual(proposal.types, listed.types)) {
+    request = {...request, target: listed, entry: {...request.entry, types: listed.types}};
+  }
   return sameEdit(request, {entry: proposal, target: listed, ownerId, refresh: true}, listed, types);
 }
 
@@ -251,7 +256,7 @@ export async function monitor(api, types, dryRun = false) {
     if (!request?.refresh) {
       if (request?.target && (issue.state === 'open' || isDeclined(issue))) {
         for (const [key, {listed, proposal, ownerId, warnings}] of reviews) {
-          if (!matchesSourceEdit(request, listed, proposal, ownerId, types)) continue;
+          if (!matchesSourceEdit(request, listed, proposal, ownerId, types, isDeclined(issue))) continue;
           if (!dryRun && !isDeclined(issue)) {
             const source = verifiedSources.get(listed.issue);
             if (source) source.thread = issue.number;

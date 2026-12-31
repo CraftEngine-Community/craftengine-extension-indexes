@@ -72,7 +72,7 @@ test('a mixed update removes deleted fields but holds replacements and additions
   const current = {
     ...entry, tracking, issue: 1, revision: 1,
     display: {
-      background: `media/${'a'.repeat(64)}.png`,
+      background: `media/${'a'.repeat(64)}.webp`,
       description: {en: 'Approved', 'zh-Hans': '原简介'},
       accent: '#ffeedd',
     },

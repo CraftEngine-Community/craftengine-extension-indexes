@@ -6,5 +6,8 @@
   "scripts": {
     "test": "node --test",
     "preview": "node src/cli.mjs discover --dry-run"
+  },
+  "dependencies": {
+    "sharp": "0.35.6"
   }
 }

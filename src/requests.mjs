@@ -1,5 +1,6 @@
 import {checkEntry, identityKeys, manualSubmission} from './catalog.mjs';
 import {retainFiltered} from './display.mjs';
+import {hasLabel} from './labels.mjs';
 import {approvedPath, reviewConflicts} from './tracking.mjs';
 
 const entryLabel = 'Entry';
@@ -201,6 +202,9 @@ export function readRequest(issue, types) {
     const request = parseForm(body, types);
     if (request.removal && issue.user?.login === bot) throw new Error('Missing automated removal data.');
     return request;
+  }
+  if (issue.user?.login !== bot && hasLabel(issue, 'manual')) {
+    throw new Error('Restore the original form headings. Start with `### Entry` for edits or deletions, or `### Source` for new listings.');
   }
   return null;
 }

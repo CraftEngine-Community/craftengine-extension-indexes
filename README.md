@@ -86,13 +86,15 @@ For `icon` and `background`, use paths relative to the repository root. **URLs a
 | --- | --- |
 | `name`, `author`, `description` | Project name, byline and summary. Use a language object or a single string for English |
 | `accent` | Accent color as six hexadecimal digits, `#RRGGBB` |
-| `icon` | Square image, 128–1024 px per side, up to 256 KiB |
-| `background` | 700–2800 px wide, 200–800 px high, aspect ratio 3:1 to 4:1, up to 1 MiB. Aim for 1400 × 400 px |
+| `icon` | Square image, 128–1024 px per side, up to 5 MiB. Aim for 256 × 256 px |
+| `background` | 700–2800 px wide, 200–800 px high, aspect ratio 3:1 to 4:1, up to 10 MiB. Aim for 2100 × 600 px |
 | `discord`, `qq` | Shown in project details only. See “Languages, text limits and invite links” below |
 
 - Use `assets/lantern.png`. Paths such as `/assets/lantern.png` and `./assets/lantern.png` are invalid.
 - Separate directories with `/`. Names may contain ASCII letters, digits, dots, hyphens and underscores. Avoid standalone `.` or `..` segments.
-- Use PNG, JPEG or WebP files with matching extensions. The index hosts approved images. Backgrounds are cropped from the center.
+- Use PNG, JPEG or WebP files with matching extensions. Keep the subject near the center. The list usually crops the top and bottom of a banner, while the grid crops the sides.
+- The index automatically converts PNG and JPEG to WebP at the original dimensions before review. It uses lossless encoding for icons and reuses WebP files that already fit the size limits.
+- Published icons can be up to 1 MiB and backgrounds up to 2 MiB. If an image exceeds the limit after conversion, check the issue for the encoded size and suggested dimensions. The index hosts approved images.
 
 </details>
 
@@ -201,7 +203,7 @@ Other inputs use lowercase form field names. For manual GitHub submissions, the 
 
 1. Set `main` as the default branch. Enable Issues and Actions. Allow `GITHUB_TOKEN` to use the declared `contents` and `issues` permissions.
 2. The first push runs [Sync index configuration](https://github.com/CraftEngine-Community/craftengine-extension-indexes/actions/workflows/index.yml) to create labels and the `data` branch. You can also run it manually. Restrict direct pushes while allowing workflow writes.
-3. [Discovery](https://github.com/CraftEngine-Community/craftengine-extension-indexes/actions/workflows/discover.yml) runs daily at 20:17 UTC or on demand. Preview candidates locally with `npm run preview` on Node.js 22+.
+3. [Discovery](https://github.com/CraftEngine-Community/craftengine-extension-indexes/actions/workflows/discover.yml) runs daily at 20:17 UTC or on demand. To preview candidates locally on Node.js 22+, run `npm ci` followed by `npm run preview`.
 
 | Task | What to do |
 | --- | --- |

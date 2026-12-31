@@ -86,13 +86,15 @@
 | --- | --- |
 | `name`、`author`、`description` | 依次为名称、署名和简介，可填语言对象，直接填字符串按英文处理 |
 | `accent` | 强调色，填写六位十六进制颜色 `#RRGGBB` |
-| `icon` | 正方形图标，边长 128–1024 px，最大 256 KiB |
-| `background` | 背景图，宽 700–2800 px、高 200–800 px、宽高比 3∶1 至 4∶1，最大 1 MiB，推荐 1400 × 400 px |
+| `icon` | 正方形图标，边长 128–1024 px，原图最大 5 MiB，推荐 256 × 256 px |
+| `background` | 背景图，宽 700–2800 px、高 200–800 px、宽高比 3∶1 至 4∶1，原图最大 10 MiB，推荐 2100 × 600 px |
 | `discord`、`qq` | 仅在详情中展示，格式见下方「多语言、文字长度和入群链接」 |
 
 - 路径写成 `assets/lantern.png`，不要写 `/assets/lantern.png` 或 `./assets/lantern.png`
 - 用 `/` 分隔目录，文件名和目录名只用英文字母、数字、点、短横线或下划线，不能用单独的 `.` 或 `..` 作为路径段
-- 使用 PNG、JPEG 或 WebP，扩展名须与格式一致，图片通过审核后由索引托管，背景图会居中裁剪
+- 使用 PNG、JPEG 或 WebP，扩展名须与格式一致，背景主体尽量放在中央，列表通常会裁掉上下部分，网格通常会裁掉左右两侧
+- 索引会在审核前将 PNG 和 JPEG 按原尺寸自动转为 WebP，图标采用无损编码，符合发布限制的 WebP 直接沿用
+- 发布时图标最大 1 MiB，背景图最大 2 MiB，转码后仍超限的图片会被跳过，可在 Issue 中查看转码后的大小和推荐尺寸，审核通过的图片由索引托管
 
 </details>
 
@@ -201,7 +203,7 @@ https://qun.qq.com/universal-share/share
 
 1. 设置默认分支 `main`，启用 Issues 和 Actions，允许 `GITHUB_TOKEN` 使用工作流声明的 `contents` 和 `issues` 权限
 2. 首次推送或手动运行 [Sync index configuration](https://github.com/CraftEngine-Community/craftengine-extension-indexes/actions/workflows/index.yml) 创建标签和 `data` 分支，限制直接推送并保留工作流写入权限
-3. [每日扫描](https://github.com/CraftEngine-Community/craftengine-extension-indexes/actions/workflows/discover.yml)在 UTC 20:17 运行，也可手动启动，本地用 Node.js 22+ 执行 `npm run preview` 可预览候选项目
+3. [每日扫描](https://github.com/CraftEngine-Community/craftengine-extension-indexes/actions/workflows/discover.yml)在 UTC 20:17 运行，也可手动启动，本地使用 Node.js 22+，依次执行 `npm ci` 和 `npm run preview` 可预览候选项目
 
 | 操作 | 规则 |
 | --- | --- |

@@ -1,12 +1,13 @@
 import {appendFileSync, lstatSync, mkdirSync, realpathSync, writeFileSync} from 'node:fs';
 import {isAbsolute, join, sep} from 'node:path';
+import {mediaPath} from './display.mjs';
 
 export function stageReviewMedia(api, entry) {
   const env = process.env;
   if (env.GITHUB_ACTIONS !== 'true' || !isAbsolute(env.RUNNER_TEMP ?? '') || !isAbsolute(env.GITHUB_ENV ?? '')) return;
 
   for (const path of [entry.display?.icon, entry.display?.background]) {
-    if (typeof path !== 'string' || !/^media\/[a-f0-9]{64}\.(png|jpg|webp)$/.test(path)) continue;
+    if (typeof path !== 'string' || !mediaPath.test(path)) continue;
     const bytes = api.media?.get(path);
     if (!Buffer.isBuffer(bytes)) continue;
 

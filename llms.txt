@@ -33,8 +33,8 @@ Work through every applicable row, including optional fields. Preserve valid exi
 | `description` | Describe a released feature in one line. Write English and Simplified Chinese versions from the same facts. | One concrete use case if the project gives no clear feature |
 | `discord` | Find a public project invite in official documentation or on the project site. Validate its format. | An official public Discord invite, if available |
 | `qq` | Check the project's Chinese documentation and contact pages independently of Discord. Preserve invite parameters. | A public QQ group number or official invite, if available |
-| `icon` (GitHub) | Find a recognizable project logo or pack icon. Prepare a compliant square copy if needed. | A square project image at least 128 px wide |
-| `background` (GitHub) | Look for a project banner or suitable screenshot. Crop a copy around the subject and optimize it to fit. | A wide screenshot or banner, ideally 1400 × 400 px |
+| `icon` (GitHub) | Find a recognizable project logo or pack icon. Prepare a compliant square copy if needed. | A square project image, ideally 256 × 256 px |
+| `background` (GitHub) | Look for a project banner or suitable screenshot. Crop a copy around the subject and optimize it to fit. | A wide screenshot or banner, ideally 2100 × 600 px |
 | `accent` (GitHub) | Use the published brand color or sample a representative color from verified project artwork. | A preferred `#RRGGBB` color if no suitable source exists |
 
 Check `en` and `zh-Hans` separately for each text field. A shared brand or handle can use one value across languages. Never invent translated names, features, compatibility claims, credits, pricing, group numbers, invites or asset paths. Keep intentional omissions. If evidence conflicts, preserve the existing value and present the alternatives with their sources.
@@ -64,8 +64,9 @@ The following example illustrates the structure only. Supply real project values
 
 All keys are optional. The only additional keys are `discord` and `qq` at the top level. A single string for `name`, `author` or `description` is treated as English.
 
-- `icon` must be square, 128–1024 px per side, up to 256 KiB.
-- `background` must be 700–2800 px wide and 200–800 px high, with a width-to-height ratio of 3:1 to 4:1 and a size up to 1 MiB. Aim for 1400 × 400 px. Keep the subject near the center for cropping.
+- `icon` must be square, 128–1024 px per side, up to 5 MiB.
+- `background` must be 700–2800 px wide and 200–800 px high, with a width-to-height ratio of 3:1 to 4:1 and a size up to 10 MiB. Keep the subject near the center for both wide and narrow crops.
+- The index automatically converts PNG and JPEG to WebP at the original dimensions before review. Keep compliant files in their existing format and resolution. If the issue reports that the encoded image exceeds 1 MiB per icon or 2 MiB per background, prepare a smaller copy.
 - Check actual image dimensions, byte size and format. Use PNG, JPEG or WebP with a matching extension. Use case-sensitive repository-relative paths with `/` separators and only ASCII letters, digits, dots, underscores and hyphens in each segment. No URLs, leading slash, empty segments, `.` or `..` segments.
 - `accent` takes a six-digit hex color in `#RRGGBB` format.
 

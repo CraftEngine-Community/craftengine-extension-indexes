@@ -1,19 +1,23 @@
 import {createHash} from 'node:crypto';
 import {listingText, textLimits} from './text.mjs';
 
-const limits = {icon: 256 * 1024, background: 1024 * 1024};
+const MiB = 1024 * 1024;
+const limits = {
+  icon: {source: 5 * MiB, published: MiB, pixels: 1024 * 1024, recommended: '256 × 256'},
+  background: {source: 10 * MiB, published: 2 * MiB, pixels: 2800 * 800, recommended: '2100 × 600'},
+};
 export const localizedFields = Object.keys(textLimits);
 const fields = [...localizedFields, 'accent', 'icon', 'background', 'discord', 'qq'];
 const locales = ['en', 'zh-Hans'];
-const mediaPath = /^media\/[a-f0-9]{64}\.(?:png|jpg|webp)$/;
+export const mediaPath = /^media\/[a-f0-9]{64}\.webp$/;
 const imageRules = {
-  icon: 'Expected a square PNG, JPEG or WebP with sides of 128–1024 px, up to 256 KiB.',
-  background: 'Expected a PNG, JPEG or WebP up to 1 MiB, 700–2800 px wide and 200–800 px high, ' +
-    'with an aspect ratio from 3:1 to 4:1. The recommended size is 1400 × 400 px.',
+  icon: 'Use a square PNG, JPEG or WebP with sides of 128–1024 px.',
+  background: 'Use a PNG, JPEG or WebP 700–2800 px wide and 200–800 px high with an aspect ratio from 3:1 to 4:1.',
 };
 
 // Only validated file errors may become warnings. Network and API failures must propagate.
 export class DisplayFileError extends Error {}
+class PublishedSizeError extends DisplayFileError {}
 
 function checkKeys(value, allowed, field) {
   if (!value || typeof value !== 'object' || Array.isArray(value) ||
@@ -252,9 +256,17 @@ function imageInfo(bytes) {
       bytes.toString('latin1', 8, 12) === 'WEBP') return webpInfo(bytes);
 }
 
-export function imagePath(field, bytes, source) {
-  if (!Object.hasOwn(limits, field) || !Buffer.isBuffer(bytes) || bytes.length > limits[field]) {
+function validateImage(field, bytes, source) {
+  if (!Object.hasOwn(limits, field) || !Buffer.isBuffer(bytes)) {
     throw new DisplayFileError('Invalid display image size.');
+  }
+  const limit = limits[field];
+  if (source && bytes.length > limit.source) throw new DisplayFileError(`The original ${field} is too large.`);
+  if (!source && bytes.length > limit.published) {
+    throw new PublishedSizeError(
+      `The encoded ${field} is ${Math.ceil(bytes.length / 1024)} KiB, above the ${limit.published / MiB} MiB publishing limit. ` +
+      `Try exporting a copy at ${limit.recommended} px.`
+    );
   }
   const {format, width, height} = imageInfo(bytes) ?? {};
   if (!width || !height) throw new DisplayFileError(`Invalid or unsupported ${field} image.`);
@@ -267,7 +279,34 @@ export function imagePath(field, bytes, source) {
   if (!valid) {
     throw new DisplayFileError(`The image measures ${width} × ${height} px.`);
   }
-  return `media/${createHash('sha256').update(bytes).digest('hex')}.${format}`;
+  return format;
+}
+
+export function imagePath(field, bytes) {
+  if (validateImage(field, bytes) !== 'webp') throw new DisplayFileError('Expected a WebP image for publication.');
+  return `media/${createHash('sha256').update(bytes).digest('hex')}.webp`;
+}
+
+async function encodeWebP(field, bytes, format) {
+  // Only the discovery and review jobs need the native encoder.
+  const {default: sharp} = await import('sharp');
+  try {
+    const image = sharp(bytes, {limitInputPixels: limits[field].pixels, autoOrient: true});
+    if (format === 'webp' && bytes.length <= limits[field].published) {
+      // Preserve an existing WebP without another lossy generation.
+      await image.stats();
+      return bytes;
+    }
+    if (field === 'icon') return await image.webp({lossless: true}).toBuffer();
+
+    const compressed = await image.clone().webp({quality: 90, smartSubsample: true}).toBuffer();
+    if (format !== 'png') return compressed;
+    // Pixel art can be smaller in lossless mode than in photographic mode.
+    const lossless = await image.webp({lossless: true}).toBuffer();
+    return lossless.length <= compressed.length ? lossless : compressed;
+  } catch {
+    throw new DisplayFileError(`Could not decode or encode the ${field}. Check the source image.`);
+  }
 }
 
 export async function readDisplay(bytes, readFile) {
@@ -301,14 +340,17 @@ export async function readDisplay(bytes, readFile) {
           `Invalid ${field} file path or extension. Use a repository-relative path like assets/${field}.png on the source repository's default branch. URLs are not supported.`
         );
       }
-      const image = await readFile(source, limit);
-      const path = imagePath(field, image, source);
+      const original = await readFile(source, limit.source);
+      const format = validateImage(field, original, source);
+      const image = await encodeWebP(field, original, format);
+      const path = imagePath(field, image);
       display[field] = path;
       media.set(path, image);
     } catch (error) {
       if (!(error instanceof DisplayFileError) && error.status !== 404) throw error;
       const reason = error.status === 404 ? `The ${field} file was not found on the source repository's default branch.` : error.message;
-      warnings[field] = `${reason} ${imageRules[field]}`;
+      warnings[field] = error instanceof PublishedSizeError ? reason :
+        `${reason} ${imageRules[field]} The original file can be up to ${limit.source / MiB} MiB. Aim for ${limit.recommended} px.`;
     }
   }
   return {display: Object.keys(display).length ? display : undefined, media, warnings};
