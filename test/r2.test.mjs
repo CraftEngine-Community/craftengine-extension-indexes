@@ -35,7 +35,10 @@ async function fixture() {
       return new Response(null, {headers: {ETag: tag(body)}});
     }
     if (!current) return missing();
-    return new Response(current, {headers: {ETag: tag(current), 'Access-Control-Allow-Origin': options.cors}});
+    // Cloudflare can weaken the ETag when it compresses a JSON response.
+    const compressed = key.endsWith('.json') && headers.get('accept-encoding') !== 'identity';
+    const etag = compressed ? `W/${tag(current)}` : tag(current);
+    return new Response(current, {headers: {ETag: etag, 'Access-Control-Allow-Origin': options.cors}});
   }
   const bucket = await openBucket(env, {send});
   const published = await openBucket(env, {send, readOnly: true, verifyCors: true});
@@ -143,6 +146,29 @@ test('migration stages approved files, switches the Wiki root last and verifies 
   assert.deepEqual(writes(), []);
   await assert.rejects(migrateSnapshot({...snapshot, index: catalog}, bucket, published), /different index/);
   assert.deepEqual(writes(), []);
+});
+
+test('a weak ETag blocks retirement and the next migration verifies existing objects without rewriting them', async () => {
+  const {bucket, published, files, calls, options, writes} = await fixture();
+  options.fail = (key, method, signed) => {
+    if (signed && method === 'GET' && key === 'index.json' && files.has(key)) {
+      const body = files.get(key);
+      return new Response(body, {headers: {ETag: `W/${tag(body)}`}});
+    }
+  };
+  await assert.rejects(migrateSnapshot(snapshot, bucket, published), /Weak R2 ETag.*index\.json/);
+  assert.deepEqual(writes().slice(-2), ['index.json', 'index.bjson']);
+  assert.ok(calls.every(call => call.signed));
+
+  options.fail = undefined;
+  calls.length = 0;
+  await migrateSnapshot(snapshot, bucket, published);
+  assert.deepEqual(writes(), []);
+  for (const {signed, headers} of calls) {
+    assert.equal(headers.get('accept-encoding'), signed ? 'identity' : null);
+    if (signed) assert.doesNotMatch(headers.get('authorization'), /accept-encoding/);
+  }
+  assert.deepEqual(new Set(calls.filter(call => !call.signed).map(call => call.key)), new Set(files.keys()));
 });
 
 test('public CORS, missing media or a stale public index prevent verified retirement', async () => {

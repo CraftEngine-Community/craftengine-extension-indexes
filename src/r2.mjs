@@ -29,9 +29,11 @@ function contentType(key) {
   return 'application/octet-stream';
 }
 
-function etag(response) {
+function etag(response, key) {
   const tag = response.headers.get('etag');
-  if (!/^"[^"\s]+"$/.test(tag)) throw new Error('Missing or invalid R2 ETag.');
+  if (!tag) throw new Error(`Missing R2 ETag at ${key}.`);
+  if (tag.startsWith('W/')) throw new Error(`Weak R2 ETag at ${key}. Expected a strong ETag for conditional writes.`);
+  if (!/^"[^"\s]+"$/.test(tag)) throw new Error(`Invalid R2 ETag at ${key}.`);
   return tag;
 }
 
@@ -61,7 +63,10 @@ export async function openBucket(env, {readOnly = false, verifyCors = false, sen
     const init = {method, headers, body, redirect: 'error', signal: AbortSignal.timeout(30_000)};
     let response;
     try {
-      response = await send(client ? await client.sign(url, init) : new Request(url, {...init, cache: 'no-store'}));
+      const req = client ? await client.sign(url, init) : new Request(url, {...init, cache: 'no-store'});
+      // Compression can weaken the ETag needed for If-Match. Keep encoding negotiation outside the signature.
+      if (client && method === 'GET') req.headers.set('Accept-Encoding', 'identity');
+      response = await send(req);
     } catch {
       // A network error can include signed request headers.
       throw new Error(`R2 ${method} ${key} failed before receiving a response.`);
@@ -89,7 +94,7 @@ export async function openBucket(env, {readOnly = false, verifyCors = false, sen
     async get(key, limit = 16 * MiB) {
       const response = await request(key, 'GET');
       if (!response) return null;
-      return {bytes: await readBody(response, key, limit), etag: client ? etag(response) : null};
+      return {bytes: await readBody(response, key, limit), etag: client ? etag(response, key) : null};
     },
 
     async put(key, bytes, {match, immutable = false} = {}) {
@@ -103,7 +108,7 @@ export async function openBucket(env, {readOnly = false, verifyCors = false, sen
       else if (match !== undefined) headers['If-Match'] = match;
       const response = await request(key, 'PUT', bytes, headers);
       await response.body?.cancel();
-      return etag(response);
+      return etag(response, key);
     },
   };
 }
