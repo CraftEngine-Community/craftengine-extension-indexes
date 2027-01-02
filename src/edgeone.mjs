@@ -1,10 +1,9 @@
 import {createHash, createHmac} from 'node:crypto';
 import {appendFileSync} from 'node:fs';
 import {setTimeout as sleep} from 'node:timers/promises';
-import {GitHub, gitBlobSha, readBytes} from './github.mjs';
+import {publicBase} from './r2-config.mjs';
 
 const repository = 'CraftEngine-Community/craftengine-extension-indexes';
-const raw = `https://raw.githubusercontent.com/${repository}/data/index.bjson`;
 const mirror = 'https://craftengine-extension-indexes.gtemc.cn/index.bjson';
 const host = 'teo.tencentcloudapi.com';
 const action = 'CreatePurgeTask';
@@ -25,7 +24,17 @@ function authorization(id, key, timestamp, body) {
   return `TC3-HMAC-SHA256 Credential=${id}/${scope}, SignedHeaders=${signed}, Signature=${signature}`;
 }
 
-export async function purgeIndex({EDGEONE_ZONE_ID: zone, TENCENT_SECRET_ID: id, TENCENT_SECRET_KEY: key}, send = fetch) {
+function sourceUrl(env) {
+  const url = `${publicBase(env)}/index.bjson`;
+  if (new URL(url).hostname.replace(/\.+$/, '') === new URL(mirror).hostname) {
+    throw new Error('R2_PUBLIC_BASE_URL must use a different host from the EdgeOne mirror.');
+  }
+  return url;
+}
+
+export async function purgeIndex(env, send = fetch) {
+  sourceUrl(env);
+  const {EDGEONE_ZONE_ID: zone, TENCENT_SECRET_ID: id, TENCENT_SECRET_KEY: key} = env;
   if (!/^zone-[a-z0-9]+$/i.test(zone) || !id?.trim() || !key?.trim()) {
     throw new Error('Check EDGEONE_ZONE_ID and the Tencent Cloud credentials in Actions settings.');
   }
@@ -59,44 +68,55 @@ export async function purgeIndex({EDGEONE_ZONE_ID: zone, TENCENT_SECRET_ID: id, 
   }
 }
 
-export async function waitForIndex(api, phase, publishedSha, get = fetch, pause = sleep) {
-  const head = async () => (await api.get('/git/ref/heads/data')).object.sha;
-  const sha = publishedSha || await head();
-  const expected = await api.transportBlob(sha);
-  if (!expected?.size || expected.size > 16 * 1024 * 1024) throw new Error('Could not read the published index.bjson.');
-  const origin = phase === 'origin';
-  if (origin && publishedSha) {
-    const {parents} = await api.get(`/git/commits/${sha}`);
-    if (parents.length && (await api.transportBlob(parents[0].sha))?.sha === expected.sha) {
-      console.log('index.bjson is unchanged. Skipping the automatic refresh.');
+async function indexHash(url, get) {
+  try {
+    const response = await get(url, {redirect: 'error', signal: AbortSignal.timeout(8000)});
+    if (response.status !== 200 || !response.body) {
+      await response.body?.cancel();
       return;
     }
+    const hash = createHash('sha256');
+    let size = 0;
+    for await (const chunk of response.body) {
+      size += chunk.byteLength;
+      if (size > 16 * 1024 * 1024) return;
+      hash.update(chunk);
+    }
+    if (size) return hash.digest('hex');
+  } catch {
+    // A failed public read provides no evidence of the current index hash.
+  }
+}
+
+export async function waitForIndex(phase, env, get = fetch, pause = sleep) {
+  const origin = phase === 'origin';
+  if (!origin && phase !== 'verify') throw new Error('Unknown cache refresh phase.');
+  if (origin && env.CONFIGURED !== 'true') {
+    throw new Error('EdgeOne refresh skipped. Check the three repository secrets in Actions settings.');
+  }
+  const source = sourceUrl(env);
+  const manual = origin && env.MANUAL_REFRESH === 'true';
+  if (!manual && !/^[a-f0-9]{64}$/.test(env.PUBLISHED_HASH)) {
+    throw new Error('Expected a lowercase SHA-256 hash of index.bjson.');
   }
 
-  // Check the same public URLs used by EdgeOne and the Wiki, including their normal caches.
-  const url = origin ? raw : mirror;
-  const delays = origin ? [0, 5, 15, 30, 60, 60, 60, 60, 25] : [3, 5, 10, 15, 30];
+  // The R2 public endpoint bypasses the cache. Retry failed reads, never a different revision.
+  const delays = origin ? [0, 2, 5] : [3, 5, 10, 15, 30];
   for (const seconds of delays) {
     if (seconds) await pause(seconds * 1000);
-    let bytes;
-    try {
-      const response = await get(url, {redirect: 'error', signal: AbortSignal.timeout(8000)});
-      if (response.status === 200) bytes = await readBytes(response, expected.size);
-      else await response.body?.cancel();
-    } catch {
-      // Retry transient failures within the same bounded propagation window.
-    }
-    const latest = await head();
-    if (latest !== sha && (await api.transportBlob(latest))?.sha !== expected.sha) {
-      console.log('A newer index has been published. Skipping this revision.');
+    const current = await indexHash(source, get);
+    if (!current) continue;
+    if (!manual && current !== env.PUBLISHED_HASH) {
+      console.log('R2 serves a different index. Skipping this revision.');
       return;
     }
-    if (bytes && gitBlobSha(bytes) === expected.sha) {
-      console.log(`${origin ? 'GitHub Raw' : 'EdgeOne'} serves index.bjson from ${sha}.`);
-      return sha;
+    if (await indexHash(mirror, get) === current) {
+      console.log(`EdgeOne already serves index.bjson with SHA-256 ${current}.`);
+      return origin ? undefined : current;
     }
+    if (origin) return current;
   }
-  throw new Error(origin ? 'GitHub Raw did not serve the published index in time. Skipping the purge.'
+  throw new Error(origin ? 'Could not read index.bjson from R2. Skipping the purge.'
     : 'The purge was submitted, but the mirrored index could not be verified before timeout.');
 }
 
@@ -110,13 +130,8 @@ async function run(phase, env) {
     appendFileSync(env.GITHUB_OUTPUT, 'submitted=true\n');
     return;
   }
-  if (phase !== 'origin' && phase !== 'verify') throw new Error('Unknown cache refresh phase.');
-  if (phase === 'origin' && env.CONFIGURED !== 'true') {
-    throw new Error('EdgeOne refresh skipped. Check the three repository secrets in Actions settings.');
-  }
-  const api = new GitHub({repository, token: env.GITHUB_TOKEN});
-  const sha = await waitForIndex(api, phase, env.PUBLISHED_SHA);
-  if (phase === 'origin' && sha) appendFileSync(env.GITHUB_OUTPUT, `ready_sha=${sha}\n`);
+  const hash = await waitForIndex(phase, env);
+  if (phase === 'origin' && hash) appendFileSync(env.GITHUB_OUTPUT, `ready_hash=${hash}\n`);
 }
 
 if (import.meta.main) {

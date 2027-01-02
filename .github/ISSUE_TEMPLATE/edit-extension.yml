@@ -12,7 +12,7 @@ body:
     id: entry
     attributes:
       label: Entry
-      description: 'Use issue@revision from the Wiki or data/index.json.'
+      description: 'Use issue@revision from the Wiki or https://craftengine-extension-indexes.gtemc.net/index.json.'
       placeholder: '42@1'
     validations:
       required: true

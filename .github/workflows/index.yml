@@ -8,13 +8,23 @@ on:
       - blocklist.json
       - src/transport.mjs
       - src/storage.mjs
-      - src/github.mjs
+      - src/r2.mjs
+      - src/r2-index.mjs
+      - src/r2-config.mjs
+      - src/registry.mjs
+      - src/cli.mjs
       - src/workflows.mjs
       - .github/workflows/index.yml
   workflow_dispatch:
+    inputs:
+      initialize_empty:
+        description: 'Create a new, empty directory only if no R2 index exists. Leave off for migration.'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
-  contents: write
+  contents: read
   issues: write
 
 jobs:
@@ -23,7 +33,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      published_sha: ${{ steps.publish.outputs.published_sha }}
+      published_hash: ${{ steps.publish.outputs.published_hash }}
     concurrency:
       group: extension-index
       queue: max
@@ -35,19 +45,25 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
+      - run: npm ci --ignore-scripts --no-audit --no-fund
       - id: publish
         run: node src/cli.mjs sync
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          INITIALIZE_EMPTY: ${{ inputs.initialize_empty }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_EDGEONE_ENABLED: ${{ secrets.R2_EDGEONE_ENABLED }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
 
   refresh:
     needs: sync
-    if: ${{ !cancelled() && needs.sync.outputs.published_sha != '' }}
+    if: ${{ !cancelled() && needs.sync.outputs.published_hash != '' }}
     permissions:
       contents: read
     uses: ./.github/workflows/edgeone.yml
     with:
-      published_sha: ${{ needs.sync.outputs.published_sha }}
+      published_hash: ${{ needs.sync.outputs.published_hash }}
     secrets:
       EDGEONE_ZONE_ID: ${{ secrets.EDGEONE_ZONE_ID }}
       TENCENT_SECRET_ID: ${{ secrets.TENCENT_SECRET_ID }}

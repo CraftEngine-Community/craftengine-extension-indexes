@@ -19,13 +19,13 @@ import {transportVersion} from './transport.mjs';
 const declined = 'rejected';
 const unavailable = error => error.status === 404 || error.status === 410;
 
-async function load(api) {
-  const {sha, index} = await api.readIndex();
+async function load(api, allowEmpty = false) {
+  const {etag, index} = await api.store.readIndex({allowEmpty, reuse: true});
   if (index) checkIndex(index);
-  return {sha, index, entries: index?.entries.map(approvedEntry) ?? [], removed: index?.removed ?? []};
+  return {etag, index, entries: index?.entries.map(approvedEntry) ?? [], removed: index?.removed ?? []};
 }
 
-async function publish(api, {sha, index, entries, removed}, types, message, onPublished) {
+async function publish(api, {etag, index, entries, removed}, types, onPublished) {
   // Updating a repository baseline alone doesn't advance the public listing revision.
   const updateTransport = !index || !isDeepStrictEqual(index.types, types) || entries.length !== index.entries.length ||
     entries.some(({issue, revision}, i) => issue !== index.entries[i].issue || revision !== index.entries[i].revision);
@@ -33,31 +33,37 @@ async function publish(api, {sha, index, entries, removed}, types, message, onPu
   const next = {...index, version: 1, transportVersion, updatedAt, types, entries: publishedEntries(entries, index, api.media)};
   if (removed.length || index?.removed) next.removed = removed;
   checkIndex(next);
-  const commit = await api.writeIndex(sha, next, message, {updateTransport});
-  return reportPublication(commit, entries, updateTransport, onPublished);
+  const result = await api.store.writeIndex(etag, next, {media: api.media});
+  return reportPublication(result, entries, onPublished);
 }
 
-function reportPublication(commit, entries, updateTransport = true, onPublished) {
-  if (!commit) return;
-  console.log(`Published ${entries.length} extensions at ${commit.sha}`);
-  if (!commit.verified) console.warn('GitHub did not report a verified signature for this commit.');
-  if (updateTransport && onPublished) onPublished(commit.sha);
-  else if (updateTransport && process.env.GITHUB_OUTPUT && /^[0-9a-f]{40}$/.test(commit.sha)) {
+function reportPublication(result, entries, onPublished) {
+  if (!result) return;
+  console.log(`Published ${entries.length} extensions to Cloudflare R2.`);
+  if (result.hash && onPublished) onPublished(result.hash);
+  else if (process.env.R2_EDGEONE_ENABLED === 'true' && process.env.GITHUB_OUTPUT && /^[0-9a-f]{64}$/.test(result.hash)) {
     try {
-      appendFileSync(process.env.GITHUB_OUTPUT, `published_sha=${commit.sha}\n`);
+      appendFileSync(process.env.GITHUB_OUTPUT, `published_hash=${result.hash}\n`);
     } catch {
       annotate('warning', 'Index published, but the cache refresh job could not be notified.');
     }
   }
-  return commit.sha;
+  return result;
 }
 
-export async function syncTypes(api, types) {
-  const state = await load(api);
-  if (!isDeepStrictEqual(state.index?.types, types)) return publish(api, state, types, 'Sync extension types');
-  const commit = await api.syncTransport(state.sha, state.index);
-  if (commit) return reportPublication(commit, state.entries);
-  console.log('The extension directory is unchanged. Skipping publication and cache refresh.');
+async function syncDirectory(api, state) {
+  const result = await api.store.syncTransport(state.etag, state.index);
+  return reportPublication(result, state.entries);
+}
+
+export async function syncTypes(api, types, {allowEmpty = false, skipMissing = false} = {}) {
+  const state = await load(api, allowEmpty || skipMissing);
+  if (skipMissing && !state.index) {
+    console.log('R2 has no index yet. Waiting for the manual migration.');
+    return;
+  }
+  if (!isDeepStrictEqual(state.index?.types, types)) return publish(api, state, types);
+  if (!await syncDirectory(api, state)) console.log('The extension directory is unchanged.');
 }
 
 // Only a successful read can establish that the author removed the manifest.
@@ -160,9 +166,9 @@ export async function propose(api, types, mode, input = {}, dryRun = false, repo
     if (dryRun) {
       console.log(JSON.stringify(entry));
     } else {
+      if (automatic) stageReviewMedia(api, entry);
       const payload = issueFor(entry, automatic, types, warnings);
       const issue = await createRequest(api, payload, automatic);
-      if (automatic) stageReviewMedia(api, entry);
       console.log(`Opened #${issue.number}`);
     }
     proposed.push(entry);
@@ -262,7 +268,7 @@ export async function monitor(api, types, dryRun = false, issues, onPublished, c
     }
   }
   if (indexChanged && !dryRun) {
-    await publish(api, {...state, entries: updated}, types, 'Sync GitHub topics, removals and source baselines', onPublished);
+    await publish(api, {...state, entries: updated}, types, onPublished);
     context.state = undefined;
   }
   const checkHistory = reviews.size || missing.size;
@@ -331,13 +337,13 @@ export async function monitor(api, types, dryRun = false, issues, onPublished, c
       console.log(body.body);
       continue;
     }
+    stageReviewMedia(api, proposal, listed);
     if (pending) await api.patch(`/issues/${pending}`, body);
     else {
       const issue = await createRequest(api, body, true);
       const source = verifiedSources.get(listed.issue);
       if (source) source.thread = issue.number;
     }
-    stageReviewMedia(api, proposal);
   }
   if (!dryRun) {
     for (const {issue, source} of superseded) await closeSuperseded(api, issue, source.thread);
@@ -438,9 +444,9 @@ async function publishReview(api, state, types, issue, trigger, action) {
   const final = await api.get(`/issues/${issue.number}`);
   if (final.state !== 'open' || final.pull_request || isDeclined(final) ||
       final.body !== issue.body || !await unchangedComment(api, trigger)) return;
-  const commit = await publish(api, state, types, `${action} extension (#${issue.number})`);
-  if (!commit) return;
-  await comment(api, issue.number, `Published to the \`data\` branch in ${commit}`);
+  const result = await publish(api, state, types);
+  if (!result) return;
+  await comment(api, issue.number, `${action} request published to Cloudflare R2.`);
   await close(api, issue.number, 'completed');
 }
 
@@ -483,9 +489,10 @@ export async function review(api, types, {issue, comment: trigger}) {
   if (command.invalid) {
     return comment(api, issue.number, 'Use `/prepare` to generate a draft. Post the complete `/merge` command and edited JSON in a new comment to publish.');
   }
-  // Retry safely if the previous run committed but failed to close the Issue.
+  // Retry safely if the previous run published but failed to close the Issue.
   if (entries.some(item => item.issue === issue.number || item.lastEdit === issue.number) ||
       removed.some(item => item.request === issue.number)) {
+    await syncDirectory(api, state);
     return close(api, issue.number, 'completed');
   }
   const priorRemoval = removed.find(item => item.issue === issue.number);
@@ -565,16 +572,16 @@ export async function review(api, types, {issue, comment: trigger}) {
         return comment(api, issue.number, 'Source changed. Wait for the next review Issue.');
       }
       if (filterNoteChanged(live.body, warnings, current)) {
+        stageReviewMedia(api, proposal, current);
         await api.patch(`/issues/${issue.number}`, refreshIssue(
           current, proposal, request.ownerId, request.change, types, warnings));
-        stageReviewMedia(api, proposal);
         return comment(api, issue.number, 'The filtered fields have changed. Please review the updated proposal.');
       }
     } else if (request.discovered &&
         (!isDeepStrictEqual(observed.entry, request.entry) || filterNoteChanged(live.body, warnings))) {
       // The reviewer saw an earlier revision.
-      await api.patch(`/issues/${issue.number}`, issueFor(observed.entry, true, types, warnings));
       stageReviewMedia(api, observed.entry);
+      await api.patch(`/issues/${issue.number}`, issueFor(observed.entry, true, types, warnings));
       return comment(api, issue.number, 'Source changed. Please review again.');
     }
   }

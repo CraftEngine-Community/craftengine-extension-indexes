@@ -33,6 +33,7 @@ class Registry {
   triggers = [];
   commentId = 0;
   commits = [];
+  get store() { return this; }
 
   open(body, login = 'contributor') {
     const issue = {number: this.issues.length + 1, state: 'open', user: {login}, body};
@@ -105,18 +106,18 @@ class Registry {
   get index() { return this.commits.at(-1) ?? null; }
 
   async readIndex() {
-    return {sha: this.head, index: structuredClone(this.index)};
+    return {etag: this.head, index: structuredClone(this.index)};
   }
 
-  async syncTransport(sha, index) {
-    assert.equal(sha, this.head);
+  async syncTransport(etag, index) {
+    assert.equal(etag, this.head);
     assert.deepEqual(index, this.index);
   }
 
-  async writeIndex(sha, index) {
-    if (sha !== this.head) throw new Error('Concurrent update');
+  async writeIndex(etag, index) {
+    if (etag !== this.head) throw new Error('Concurrent update');
     this.commits.push(structuredClone(index));
-    return {sha: this.head, verified: true};
+    return {hash: hash('sha256', this.head)};
   }
 
   command(issue, body, permission = 'write', type = 'User') {
@@ -223,7 +224,10 @@ test('an author can replace and remove optimized artwork without spurious review
   };
   const current = () => api.index.entries[0];
   await propose(api, types, 'discover');
+  assert.match(api.issues[0].body, /Download the `extension-media` artifact/);
+  assert.equal(api.commits.length, 0);
   await api.merge(api.issues[0]);
+  assert.ok(api.comments.some(reply => reply.body.includes('published to Cloudflare R2')));
   const first = current().display.icon;
   assert.match(first, /\.avif$/);
   assert.equal(current().tracking.source.display.icon, 'sha256:' + hash('sha256', bytes));
@@ -235,6 +239,7 @@ test('an author can replace and remove optimized artwork without spurious review
   await monitor(api, types);
   await monitor(api, types);
   assert.equal(api.issues.length, 2);
+  assert.match(api.issues[1].body, /Download the `extension-media` artifact/);
   assert.equal(current().display.icon, first);
   await api.merge(api.issues[1]);
   const second = current().display.icon;

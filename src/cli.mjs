@@ -1,6 +1,7 @@
 import {readFile} from 'node:fs/promises';
 import {checkTypes} from './catalog.mjs';
-import {GitHub} from './github.mjs';
+import {openBucket} from './r2.mjs';
+import {registry} from './registry.mjs';
 import {ensureLabels} from './labels.mjs';
 import {monitor, previewRequest, propose, review, skipDeclined, syncTypes} from './workflows.mjs';
 
@@ -12,10 +13,9 @@ if (!dryRun && (!env.GITHUB_TOKEN || env.GITHUB_REF !== 'refs/heads/main')) {
 }
 
 const types = checkTypes(JSON.parse(await readFile(new URL('../types.json', import.meta.url), 'utf8')));
-const api = new GitHub({
-  repository: env.GITHUB_REPOSITORY || 'CraftEngine-Community/craftengine-extension-indexes',
-  token: env.GITHUB_TOKEN,
-});
+const readOnly = dryRun || ['github', 'external', 'preview', 'decline'].includes(mode);
+const bucket = await openBucket(env, {readOnly});
+const api = registry(env, bucket);
 if (!dryRun && ['sync', 'discover', 'monitor', 'github', 'external', 'preview'].includes(mode)) {
   await ensureLabels(api);
 }
@@ -28,7 +28,10 @@ if (['discover', 'github', 'external'].includes(mode)) {
 } else if (mode === 'monitor') {
   await monitor(api, types, dryRun);
 } else if (!dryRun && mode === 'sync') {
-  await syncTypes(api, types);
+  await syncTypes(api, types, {
+    skipMissing: env.GITHUB_EVENT_NAME === 'push',
+    allowEmpty: env.GITHUB_EVENT_NAME === 'workflow_dispatch' && env.INITIALIZE_EMPTY === 'true',
+  });
 } else if (!dryRun && ['review', 'preview', 'decline'].includes(mode)) {
   const event = JSON.parse(await readFile(env.GITHUB_EVENT_PATH, 'utf8'));
   if (mode === 'review') await review(api, types, event);

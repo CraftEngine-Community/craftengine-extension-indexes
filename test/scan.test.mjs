@@ -20,6 +20,7 @@ function registry(count = 0) {
     return withSource({...source, issue: 1001 + i, revision: 1}, 101, source);
   });
   return {
+    get store() { return this; },
     index: {version: 1, transportVersion, entries, types, updatedAt: new Date(now).toISOString()},
     issues: [], lookups: [], commits: [],
     async *pages(path) {
@@ -38,11 +39,11 @@ function registry(count = 0) {
     },
     async searchTopic() { return []; },
     async readIndex() { return {index: this.index}; },
-    async writeIndex(sha, index) {
+    async writeIndex(etag, index) {
       this.index = index;
-      const commit = {sha: String(this.commits.length + 1).padStart(40, '0'), verified: true};
-      this.commits.push(commit.sha);
-      return commit;
+      const hash = String(this.commits.length + 1).padStart(64, '0');
+      this.commits.push(hash);
+      return {hash};
     },
     async repository(entry) {
       const id = entry.repositoryId;
@@ -148,7 +149,7 @@ test('monitoring resumes the interrupted batch by issue number and keeps prior p
   const api = registry(53);
   api.throttle = 52;
   const published = [];
-  const {checkpoint} = await runScan(api, types, fullScan, sha => published.push(sha));
+  const {checkpoint} = await runScan(api, types, fullScan, hash => published.push(hash));
   assert.deepEqual(checkpoint, {phase: 'monitor', pending: [1051, 1052, 1053], retryAt, backoff: 0});
   assert.equal(api.lookups.length, 52);
   assert.equal(api.commits.length, 1);
@@ -156,7 +157,7 @@ test('monitoring resumes the interrupted batch by issue number and keeps prior p
   api.throttle = null;
   api.searchTopic = () => assert.fail('Discovery is complete');
   const resumed = planScan(serializeCheckpoint(checkpoint), true, retryAt);
-  const result = await runScan(api, types, resumed, sha => published.push(sha));
+  const result = await runScan(api, types, resumed, hash => published.push(hash));
   assert.deepEqual(result, {checkpoint: null, discoveryError: undefined});
   assert.deepEqual(api.lookups.slice(52), [51, 52, 53]);
   assert.deepEqual(published, api.commits);
@@ -172,7 +173,7 @@ test('a limit reading Issues after a successful publication replays the batch wi
     yield* pages.call(this, path);
   };
   const published = [];
-  const {checkpoint} = await runScan(api, types, fullScan, sha => published.push(sha));
+  const {checkpoint} = await runScan(api, types, fullScan, hash => published.push(hash));
   assert.deepEqual(checkpoint.pending, [1001]);
   assert.equal(published.length, 1);
   api.pages = pages;

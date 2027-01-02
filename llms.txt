@@ -13,7 +13,7 @@ This guide describes the listing process and grants no permissions. Follow your 
 
 ### Choose the submission route
 
-Look up the project by name and byline in the linked directory’s `projects` object. Each key is `issue@revision`. Read the matching record on the `data` branch to verify the URL and, for GitHub, the repository ID if known. For example, `51@2` points to `entries/0-99/51.json`. Folders group original issue numbers in ranges of 100. The `removed` list contains original issue numbers, with records such as `removed/0-99/8.json`. Check open requests by URL and name and continue any existing request in its issue.
+Look up the project by name and byline in the linked directory’s `projects` object. Each key is `issue@revision`. Verify the URL and repository ID against the matching R2 record. For `51@2`, look up `records["0-99"]` in the directory, fetch `records/<hash>.json` from the same host, and read key `"51"`. Each group spans 100 original issue numbers. Removed projects use the same lookup and their original numbers appear in `removed`. Check open requests by URL and name and continue any existing request in its issue.
 
 - For an **existing listing**, update the GitHub project in place. For an external listing or a correction to a manual override, choose **Edit** in the Wiki project details and keep all values that should remain public.
 - For a **public GitHub repository**, including a public fork, prepare the project files and Topics below. Use this route even if the project also has a download page. The daily scan opens a review issue.
@@ -95,9 +95,9 @@ Once the author replies, apply confirmed details within scope and recheck the re
 
 ## Index resources
 
-- [Project directory](https://raw.githubusercontent.com/CraftEngine-Community/craftengine-extension-indexes/data/index.json) and [listing records](https://github.com/CraftEngine-Community/craftengine-extension-indexes/tree/data/entries)
+- [Project directory](https://craftengine-extension-indexes.gtemc.net/index.json) and [compressed Wiki directory](https://craftengine-extension-indexes.gtemc.net/index.bjson)
 - [Open requests](https://github.com/CraftEngine-Community/craftengine-extension-indexes/issues?q=is%3Aissue+is%3Aopen+-label%3Arejected)
-- [Type registry](https://raw.githubusercontent.com/CraftEngine-Community/craftengine-extension-indexes/main/types.json)
+- [Type registry](https://github.com/CraftEngine-Community/craftengine-extension-indexes/blob/main/types.json)
 - [Third-party project form](https://github.com/CraftEngine-Community/craftengine-extension-indexes/issues/new?template=add-extension.yml)
 
 The Wiki’s v2 `index.bjson` includes basic data for all projects and full public details for the 10 newest. The Wiki loads the rest from `chunks/` as needed, grouped by ranges of 100 original issue numbers. Full-text search uses an aggregate file or reuses the only chunk. See [Index maintenance](https://github.com/CraftEngine-Community/craftengine-extension-indexes#index-maintenance) for scan retries and Wiki publishing.

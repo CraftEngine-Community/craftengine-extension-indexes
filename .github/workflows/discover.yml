@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
   issues: write
 
 jobs:
@@ -18,7 +18,7 @@ jobs:
     env:
       FULL_SCAN: ${{ github.event_name == 'workflow_dispatch' || github.event.schedule == '17 20 * * *' }}
     outputs:
-      published_sha: ${{ steps.publish.outputs.published_sha }}
+      published_hash: ${{ steps.publish.outputs.published_hash }}
     concurrency:
       group: extension-index
       queue: max
@@ -55,6 +55,10 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           SCAN_STARTED_AT: ${{ steps.scan.outputs.started }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_EDGEONE_ENABLED: ${{ secrets.R2_EDGEONE_ENABLED }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: ${{ !cancelled() && steps.publish.outputs.save_checkpoint == 'true' }}
         with:
@@ -65,17 +69,17 @@ jobs:
         with:
           name: extension-media
           path: ${{ runner.temp }}/extension-media
-          if-no-files-found: ignore
+          if-no-files-found: error
           overwrite: true
 
   refresh:
     needs: propose
-    if: ${{ !cancelled() && needs.propose.outputs.published_sha != '' }}
+    if: ${{ !cancelled() && needs.propose.outputs.published_hash != '' }}
     permissions:
       contents: read
     uses: ./.github/workflows/edgeone.yml
     with:
-      published_sha: ${{ needs.propose.outputs.published_sha }}
+      published_hash: ${{ needs.propose.outputs.published_hash }}
     secrets:
       EDGEONE_ZONE_ID: ${{ secrets.EDGEONE_ZONE_ID }}
       TENCENT_SECRET_ID: ${{ secrets.TENCENT_SECRET_ID }}

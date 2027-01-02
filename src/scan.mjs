@@ -76,7 +76,7 @@ export async function runScan(api, types, plan, onPublished, startedAt = Date.no
     }
     if (!work.pending) {
       if (Date.now() >= deadline) return defer();
-      const {index} = await api.readIndex();
+      const {index} = await api.store.readIndex({reuse: true});
       if (index) checkIndex(index);
       work.pending = (index?.entries ?? []).filter(entry => entry.source === 'github').map(entry => entry.issue);
     }

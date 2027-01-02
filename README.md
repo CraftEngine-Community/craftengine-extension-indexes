@@ -154,7 +154,7 @@ Anyone can open a GitHub or external project on the Wiki and choose **Edit** or 
 - When [editing](https://github.com/CraftEngine-Community/craftengine-extension-indexes/issues/new?template=edit-extension.yml), keep the original `Platform` and the listed GitHub URL. For an external site, you can update `Source` to the new HTTPS page.
 - Include all translations and links you want to keep. Clearing `Types` removes all types. Clearing manual translations or invites may reveal repository values.
 - To [delete a listing](https://github.com/CraftEngine-Community/craftengine-extension-indexes/issues/new?template=remove-extension.yml), copy the exact current URL into `Source` and explain why in `Reason` using 1–1,000 plain-text characters. The project itself stays intact.
-- If opening either form directly, look up the name and byline under `projects` in the [project directory](https://raw.githubusercontent.com/CraftEngine-Community/craftengine-extension-indexes/data/index.json). Copy the matching `issue@revision` key, such as `51@2`, into `Entry`.
+- If opening either form directly, look up the name and byline under `projects` in the [project directory](https://craftengine-extension-indexes.gtemc.net/index.json). Copy the matching `issue@revision` key, such as `51@2`, into `Entry`.
 
 </details>
 
@@ -201,8 +201,8 @@ Other inputs use lowercase form field names. For manual GitHub submissions, the 
 <details>
 <summary>Setup, removal and recovery, blocklist and type management</summary>
 
-1. Set `main` as the default branch. Enable Issues and Actions. Allow `GITHUB_TOKEN` to use the declared `contents` and `issues` permissions.
-2. The first push runs [Sync index configuration](https://github.com/CraftEngine-Community/craftengine-extension-indexes/actions/workflows/index.yml) to create labels and the `data` branch. You can also run it manually. Restrict direct pushes while allowing workflow writes.
+1. Set `main` as the default branch and enable Issues and Actions. Routine workflows read repository contents and write Issues.
+2. Connect `craftengine-extension-indexes.gtemc.net` to the `craftengine-extension-indexes` R2 bucket and apply [cors.json](cors.json). Add `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` as repository **secrets**. Run **Migrate to R2 and retire data branch** manually on `main` to import existing data. It retires the old branch only after verifying the records, images and Wiki files. For a new empty deployment only, run [Sync index configuration](https://github.com/CraftEngine-Community/craftengine-extension-indexes/actions/workflows/index.yml) with `initialize_empty`.
 3. [Discovery](https://github.com/CraftEngine-Community/craftengine-extension-indexes/actions/workflows/discover.yml) runs daily at 20:17 UTC or on demand. To preview candidates locally on Node.js 22+, run `npm ci` followed by `npm run preview`.
 
 **Batch scans** — The workflow processes up to 50 projects at a time and reuses search results by repository ID within the same run. For searches exceeding 1,000 matches it splits the query by creation time and verifies the total. The scanner reads public display files through GitHub Raw first and verifies missing files for existing displays via the Contents API. Each new project gets its own review Issue.
@@ -224,14 +224,14 @@ At minutes 02 and 32 of each hour, the workflow only resumes work due for retry.
 <details>
 <summary>Review records and Wiki publishing</summary>
 
-**Review records** — On the `data` branch, `index.json` is a compact directory. Its `projects` object maps each `issue@revision` key to a name and optional byline, as in `"51@2": "Paper Lanterns · Starlight Studio"`. The `removed` list contains only the original issue numbers of removed projects.
+**Review records** — [index.json](https://craftengine-extension-indexes.gtemc.net/index.json) is a compact directory on R2. Its `projects` object maps each `issue@revision` key to a name and optional byline, as in `"51@2": "Paper Lanterns · Starlight Studio"`. The `removed` list contains only the original issue numbers of removed projects.
 
-Full records are grouped by original issue number in ranges of 100. For example, project #51 is in `entries/0-99/51.json` and the removal record for project #8 is in `removed/0-99/8.json`.
+Full records are grouped by ranges of 100 original issue numbers. For project #51, read `records["0-99"]` from the directory, fetch `records/<hash>.json` on the same host and look up `"51"`. Use the same lookup for removal records.
 
 - In a project record, `tracking.source` holds the last confirmed repository data and `tracking.ownerId` identifies the owner. `tracking.patch` stores manual edits as a JSON Merge Patch. A `null` removes a field. Arrays are replaced in full.
-- The top-level `display` points to images in `media/`, named by the published file’s SHA-256. The `sha256:` identifiers under `tracking` refer to the author’s originals. An unchanged original keeps its published URL, including for existing WebP images. New and replacement images are encoded directly from the originals to AVIF. An image is removed only after its last reference is gone and remains recoverable in Git history.
+- The top-level `display` points to images in `media/`, named by the published file’s SHA-256. The `sha256:` identifiers under `tracking` refer to the author’s originals. An unchanged original keeps its published URL, including for existing WebP images. New and replacement images are encoded directly from the originals to AVIF. Previous content-addressed files stay available to readers with older manifests.
 
-**Static Wiki index** — Whenever you publish or run **Sync index configuration**, the workflow generates the Wiki files and commits all changes together. Routine updates require no Wiki rebuild.
+**Static Wiki index** — Whenever you publish or run **Sync index configuration**, the workflow uploads the referenced chunks and images first, then conditionally writes the manifest and finally the Wiki entry point. Rerun sync to repair an interrupted release. Routine updates require no Wiki rebuild.
 
 - The single entry point, `index.bjson` (v2), includes each project’s name, author, types, source platform, original issue number and revision, plus available English and Simplified Chinese names and bylines. It also includes all public fields for the 10 newest projects.
 - Other listings are grouped by original issue number in ranges of 100. The Wiki filters and sorts the entire directory locally and loads the chunks needed for each page. Opening a card’s details requires no further request.

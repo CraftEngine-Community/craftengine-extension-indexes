@@ -154,7 +154,7 @@ https://qun.qq.com/universal-share/share
 - [修改](https://github.com/CraftEngine-Community/craftengine-extension-indexes/issues/new?template=edit-extension.yml)时保留原有的 `Platform`，GitHub 仓库保留已收录的 `Source`，第三方网站可填写新的 HTTPS 项目链接
 - 核对整张表，保留需要的译文和链接，清空 `Types` 会移除全部类型，清空手填译文或社群信息后可能再次显示仓库值
 - [删除](https://github.com/CraftEngine-Community/craftengine-extension-indexes/issues/new?template=remove-extension.yml)时在 `Source` 原样填写当前完整网址，`Reason` 填 1–1000 字的纯文本理由，仅移除索引条目
-- 直接填表时，在[项目清单](https://raw.githubusercontent.com/CraftEngine-Community/craftengine-extension-indexes/data/index.json)的 `projects` 中按名称和署名找到项目，把对应的键 `issue@revision` 复制到 `Entry`，如 `51@2`
+- 直接填表时，在[项目清单](https://craftengine-extension-indexes.gtemc.net/index.json)的 `projects` 中按名称和署名找到项目，把对应的键 `issue@revision` 复制到 `Entry`，如 `51@2`
 
 </details>
 
@@ -201,8 +201,8 @@ https://qun.qq.com/universal-share/share
 <details>
 <summary>部署、删除与恢复、黑名单和类型管理</summary>
 
-1. 设置默认分支 `main`，启用 Issues 和 Actions，允许 `GITHUB_TOKEN` 使用工作流声明的 `contents` 和 `issues` 权限
-2. 首次推送或手动运行 [Sync index configuration](https://github.com/CraftEngine-Community/craftengine-extension-indexes/actions/workflows/index.yml) 创建标签和 `data` 分支，限制直接推送并保留工作流写入权限
+1. 以 `main` 为默认分支，启用 Issues 和 Actions。日常工作流只读仓库内容，保留 Issues 写入权限。
+2. 应用 [cors.json](cors.json)，设置仓库机密 `R2_ACCOUNT_ID`、`R2_ACCESS_KEY_ID` 和 `R2_SECRET_ACCESS_KEY`。已有数据时，在 `main` 上手动运行一次 **Migrate to R2 and retire data branch**，工作流校验全部记录、图片和 Wiki 文件后才会删除旧分支。仅在全新空桶且无需迁移时，才运行 [Sync index configuration](https://github.com/CraftEngine-Community/craftengine-extension-indexes/actions/workflows/index.yml) 并勾选 `initialize_empty`。
 3. [扫描工作流](https://github.com/CraftEngine-Community/craftengine-extension-indexes/actions/workflows/discover.yml)每天在 UTC 20:17 运行，也可手动启动。本地使用 Node.js 22+，依次执行 `npm ci` 和 `npm run preview` 可预览候选项目
 
 **批量扫描**　工作流每批处理最多 50 项，按仓库 ID 复用同轮搜索结果。单次搜索超过 1,000 项时，按创建时间划分区间并核对总数。公开仓库的展示配置和图片优先从 GitHub Raw 读取，已有配置的文件返回 404 时用 Contents API 复核。每个新项目仍单独创建一个审核 Issue。
@@ -224,14 +224,14 @@ https://qun.qq.com/universal-share/share
 <details>
 <summary>审核记录与 Wiki 发布</summary>
 
-**审核记录**　`data` 分支的 `index.json` 是轻量清单。`projects` 用 `issue@revision` 对应项目名称和可选署名，例如 `"51@2": "纸灯笼 · 星光工坊"`。`removed` 只列出已移除项目的原始 Issue 编号。
+**审核记录**　R2 上的 [index.json](https://craftengine-extension-indexes.gtemc.net/index.json) 是轻量清单。`projects` 用 `issue@revision` 对应项目名称和可选署名，例如 `"51@2": "纸灯笼 · 星光工坊"`。`removed` 只列出已移除项目的原始 Issue 编号。
 
-完整记录按原始 Issue 编号分目录存放，每个目录覆盖 100 个编号。例如，项目 #51 的记录在 `entries/0-99/51.json`，已移除项目 #8 的记录在 `removed/0-99/8.json`。
+完整记录按原始 Issue 编号分组，每组覆盖 100 个编号。以项目 #51 为例，读取清单中 `records["0-99"]` 的值，访问同一域名下的 `records/<该值>.json`，取键 `"51"`。移除记录也按原始编号查询。
 
 - 项目记录中的 `tracking.source` 和 `tracking.ownerId` 保存上次确认的仓库数据和所有者账号 ID。`tracking.patch` 用 JSON Merge Patch 记录人工修改，`null` 删除字段，数组整组替换。
-- 项目外层的 `display` 指向 `media/` 中的发布图片，文件名取自发布文件的 SHA-256。`tracking` 下的 `sha256:` 标识对应作者的原图。原图未变时沿用已发布的图片地址，包括已有的 WebP。新增或更换的图片都从原图直接编码为 AVIF。旧图在最后一个引用消失后才会移除，可从 Git 历史恢复。
+- 项目外层的 `display` 指向 `media/` 中的发布图片，文件名取自发布文件的 SHA-256。`tracking` 下的 `sha256:` 标识对应作者的原图。原图未变时沿用已发布的图片地址，包括已有的 WebP。新增或更换的图片都从原图直接编码为 AVIF。旧的内容哈希地址保留在 R2，避免已打开的页面失效。
 
-**Wiki 静态索引**　发布和 **Sync index configuration** 会自动生成 Wiki 所需文件，所有变更在一次提交中生效。日常更新无需重建 Wiki。
+**Wiki 静态索引**　发布和 **Sync index configuration** 会自动生成 Wiki 所需文件，先上传分块和图片，再用 ETag 条件写入切换清单，最后更新 `index.bjson`。中断后可运行同步工作流修复。日常更新无需重建 Wiki。
 
 - 唯一入口 `index.bjson`（v2）包含全部项目的名称、作者、类型、来源平台、原始 Issue 编号和修订号，以及已有的中英文名称和署名。最新 10 个项目还包含完整公开信息。
 - 其余项目按原始 Issue 编号每 100 个编号分一块。Wiki 在本地对全部项目筛选和排序，按需加载当前页的分块。点开卡片无需再取详情。
