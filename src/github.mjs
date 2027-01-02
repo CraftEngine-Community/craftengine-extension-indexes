@@ -1,6 +1,7 @@
 import {createHash} from 'node:crypto';
 import {blocked} from './blocklist.mjs';
-import {checkDisplay, DisplayFileError, imagePath, readDisplay} from './display.mjs';
+import {DisplayFileError, readDisplay} from './display.mjs';
+import {previewPath, referencedMedia} from './previews.mjs';
 import {encodeTransport, transportPath} from './transport.mjs';
 
 const commitMutation = `mutation PublishIndex($input: CreateCommitOnBranchInput!) {
@@ -68,16 +69,6 @@ export function gitBlobSha(bytes) {
 
 function binaryFile(path, bytes) {
   return {path, contents: bytes.toString('base64')};
-}
-
-function referencedMedia(index) {
-  const files = new Map();
-  for (const entry of index.entries ?? []) {
-    const display = checkDisplay(entry.display);
-    if (display?.icon) files.set(display.icon, 'icon');
-    if (display?.background && !files.has(display.background)) files.set(display.background, 'background');
-  }
-  return files;
 }
 
 export class GitHub {
@@ -241,7 +232,7 @@ export class GitHub {
     return repo;
   }
 
-  async display(repo) {
+  async display(repo, options) {
     this.displayWarnings.delete(repo?.id);
     if (!isPublic(repo) || !validName(repo.full_name)) throw new TypeError('Expected a public GitHub repository');
     // Omitting ref selects the source's default branch. Only validated local paths reach this callback.
@@ -261,7 +252,7 @@ export class GitHub {
       }
       throw error;
     }
-    const {display, media, warnings} = await readDisplay(manifest, file);
+    const {display, media, warnings} = await readDisplay(manifest, file, options);
     if (Object.keys(warnings).length && validId(repo.id)) this.displayWarnings.set(repo.id, warnings);
     for (const [path, bytes] of media) this.media.set(path, bytes);
     return display;
@@ -316,11 +307,11 @@ export class GitHub {
     const previous = this.#published?.sha === expectedHead ? this.#published.files : null;
     const referenced = referencedMedia(index);
     const binaries = updateTransport ? [binaryFile(transportPath, encodeTransport(index))] : [];
-    for (const [file, field] of referenced) {
+    for (const file of referenced.keys()) {
       if (previous?.has(file)) continue;
       const bytes = this.media.get(file);
       if (!bytes && expectedHead !== null && !previous) continue;
-      if (!bytes || imagePath(field, bytes) !== file) throw new Error('Missing or mismatched display image');
+      if (previewPath(bytes) !== file) throw new Error('Missing or mismatched display image');
       binaries.push(binaryFile(file, bytes));
     }
     if (expectedHead === null) {

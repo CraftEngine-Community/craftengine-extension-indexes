@@ -1,15 +1,16 @@
 import {appendFileSync, lstatSync, mkdirSync, realpathSync, writeFileSync} from 'node:fs';
 import {isAbsolute, join, sep} from 'node:path';
-import {mediaPath} from './display.mjs';
+import {sourceId} from './previews.mjs';
 
 export function stageReviewMedia(api, entry) {
   const env = process.env;
   if (env.GITHUB_ACTIONS !== 'true' || !isAbsolute(env.RUNNER_TEMP ?? '') || !isAbsolute(env.GITHUB_ENV ?? '')) return;
 
-  for (const path of [entry.display?.icon, entry.display?.background]) {
-    if (typeof path !== 'string' || !mediaPath.test(path)) continue;
-    const bytes = api.media?.get(path);
+  for (const id of [entry.display?.icon, entry.display?.background]) {
+    if (typeof id !== 'string' || !sourceId.test(id)) continue;
+    const bytes = api.media?.get(id);
     if (!Buffer.isBuffer(bytes)) continue;
+    const path = `media/${id.slice(7)}.avif`;
 
     const temp = realpathSync(env.RUNNER_TEMP);
     const workspace = realpathSync(env.GITHUB_WORKSPACE ?? process.cwd());

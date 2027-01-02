@@ -93,7 +93,7 @@
 - 路径写成 `assets/lantern.png`，不要写 `/assets/lantern.png` 或 `./assets/lantern.png`
 - 用 `/` 分隔目录，文件名和目录名只用英文字母、数字、点、短横线或下划线，不能用单独的 `.` 或 `..` 作为路径段
 - 使用 PNG、JPEG 或 WebP，扩展名须与格式一致，背景主体尽量放在中央，列表通常会裁掉上下部分，网格通常会裁掉左右两侧
-- 索引会在审核前将 PNG 和 JPEG 按原尺寸自动转为 WebP，图标采用无损编码，符合发布限制的 WebP 直接沿用
+- 新增和更换的图片都从原图直接编码为 AVIF，图标边长最大 192 px，背景图宽度最大 1344 px，按输出尺寸无损保留透明度
 - 发布时图标最大 1 MiB，背景图最大 2 MiB，转码后仍超限的图片会被跳过，可在 Issue 中查看转码后的大小和推荐尺寸，审核通过的图片由索引托管
 
 </details>
@@ -183,7 +183,7 @@ https://qun.qq.com/universal-share/share
 
 上例六个键必留，`source` 和 `url` 不可改，`types` 用 ID 数组，`[]` 表示清空
 
-可选的 `translations`、`discord`、`qq` 和 `display` 省略即删除，`display` 使用已校验的配置，图片只能保留已审或本次提议的索引路径，也可移除
+可选的 `translations`、`discord`、`qq` 和 `display` 省略即删除，`display` 使用已校验的配置，图片只能保留已审或本次提议的图片标识，也可移除
 
 **冲突**　对照原仓库值、已审值和新仓库值，草稿默认保留冲突项的已审值，改用仓库值时只移除对应的手填值
 
@@ -218,5 +218,9 @@ https://qun.qq.com/universal-share/share
 `tracking.patch` 用 JSON Merge Patch 记录人工修改，`null` 删除字段，数组整组替换
 
 Wiki 只读取合成后的 `index.bjson` 和 `media/` 图片，更新无需重建 Wiki
+
+**历史图片** — 先让 EdgeOne 的访问限制和回源重写规则同时匹配 `.webp` 和 `.avif`，并部署新版 Wiki。然后从 `main` 手动运行 [Optimize existing extension images](https://github.com/CraftEngine-Community/craftengine-extension-indexes/actions/workflows/optimize-media.yml)。勾选 `dry_run` 可仅测算压缩效果。工作流从作者仓库重新读取原图，核对之前审核通过的 WebP 哈希。原图已更换或无法核验时跳过。仅在这次迁移中，若 AVIF 没有更小，则保留现有 WebP。
+
+两个索引都用项目外层的 `display` 指向实际图片，文件名取自发布文件的 SHA-256。`tracking` 下的 `sha256:` 标识取自作者的原始文件，原图未变化时复用已发布的图片。索引更新和图片替换在一次提交内完成，只有最后一个项目停止引用旧图时才从 `media/` 移除旧文件。需要还原时可以从 Git 历史中取回。
 
 </details>

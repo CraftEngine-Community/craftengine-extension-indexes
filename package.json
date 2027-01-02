@@ -8,6 +8,7 @@
     "preview": "node src/cli.mjs discover --dry-run"
   },
   "dependencies": {
+    "@jsquash/avif": "3.0.0",
     "sharp": "0.35.6"
   }
 }

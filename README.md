@@ -93,7 +93,7 @@ For `icon` and `background`, use paths relative to the repository root. **URLs a
 - Use `assets/lantern.png`. Paths such as `/assets/lantern.png` and `./assets/lantern.png` are invalid.
 - Separate directories with `/`. Names may contain ASCII letters, digits, dots, hyphens and underscores. Avoid standalone `.` or `..` segments.
 - Use PNG, JPEG or WebP files with matching extensions. Keep the subject near the center. The list usually crops the top and bottom of a banner, while the grid crops the sides.
-- The index automatically converts PNG and JPEG to WebP at the original dimensions before review. It uses lossless encoding for icons and reuses WebP files that already fit the size limits.
+- The index encodes new and replacement artwork directly from the original file to AVIF. Icons are resized to at most 192 px and backgrounds to at most 1344 px wide. Transparency is preserved losslessly at the output size.
 - Published icons can be up to 1 MiB and backgrounds up to 2 MiB. If an image exceeds the limit after conversion, check the issue for the encoded size and suggested dimensions. The index hosts approved images.
 
 </details>
@@ -183,7 +183,7 @@ Collaborators with **Write, Maintain or Admin** access can approve additions and
 
 Keep all six keys. Leave `source` and `url` unchanged. Set `types` to an array of IDs or `[]` to clear it.
 
-Omitting `translations`, `discord`, `qq` or `display` removes that field. In `display`, keep the proposed or approved image paths, or omit them.
+Omitting `translations`, `discord`, `qq` or `display` removes that field. In `display`, keep the proposed or approved image identifiers, or omit them.
 
 **Resolve conflicts** by comparing the previous repository value, the approved listing and the new value. Drafts keep approved values for conflicts. To switch to the new value, remove only its matching manual override.
 
@@ -218,5 +218,9 @@ In `index.json` on the `data` branch, `tracking.source` holds the last confirmed
 `tracking.patch` stores manual edits as a JSON Merge Patch. A `null` removes a field. Arrays are replaced in full.
 
 The Wiki reads the merged `index.bjson` and approved images in `media/`. Updates do not require a Wiki rebuild.
+
+**Existing artwork** — Allow both `.webp` and `.avif` in the EdgeOne access and origin rewrite rules, then deploy the updated Wiki. Run [Optimize existing extension images](https://github.com/CraftEngine-Community/craftengine-extension-indexes/actions/workflows/optimize-media.yml) manually on `main`. Select `dry_run` to measure savings without publishing. The job fetches originals from the authors’ repositories and checks them against the approved WebP hashes. It skips changed or unavailable sources. Only this migration keeps WebP when AVIF is no smaller.
+
+Use the listing’s top-level `display` in either index for image URLs. Each filename is the SHA-256 of the published file. The `sha256:` identifiers under `tracking` refer to the author's original bytes. An unchanged source reuses its published image. One commit updates the indexes and replaces images, removing an old file only after its last reference is gone. Earlier versions remain recoverable in Git history.
 
 </details>

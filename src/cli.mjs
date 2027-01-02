@@ -2,7 +2,7 @@ import {readFile} from 'node:fs/promises';
 import {checkTypes} from './catalog.mjs';
 import {GitHub} from './github.mjs';
 import {ensureLabels} from './labels.mjs';
-import {monitor, previewRequest, propose, review, skipDeclined, syncTypes} from './workflows.mjs';
+import {monitor, optimizeMedia, previewRequest, propose, review, skipDeclined, syncTypes} from './workflows.mjs';
 
 const [mode, option] = process.argv.slice(2);
 const dryRun = option === '--dry-run';
@@ -27,6 +27,11 @@ if (['discover', 'github', 'external'].includes(mode)) {
   }, dryRun);
 } else if (mode === 'monitor') {
   await monitor(api, types, dryRun);
+} else if (mode === 'optimize-media') {
+  if (!dryRun && env.GITHUB_EVENT_NAME !== 'workflow_dispatch') {
+    throw new Error('Optimizing published images requires a manual workflow dispatch.');
+  }
+  await optimizeMedia(api, dryRun);
 } else if (!dryRun && mode === 'sync') {
   await syncTypes(api, types);
 } else if (!dryRun && ['review', 'preview', 'decline'].includes(mode)) {

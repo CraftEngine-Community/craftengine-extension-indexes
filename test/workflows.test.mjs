@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {hash} from 'node:crypto';
+import sharp from 'sharp';
 import blocklist from '../blocklist.json' with {type: 'json'};
 import types from '../types.json' with {type: 'json'};
+import {readDisplay} from '../src/display.mjs';
 import {readRequest} from '../src/requests.mjs';
 import {monitor, previewRequest, propose, review, skipDeclined, syncTypes} from '../src/workflows.mjs';
 
@@ -191,6 +194,55 @@ test('syncing type labels preserves approved entries and skips unchanged data', 
   await syncTypes(api, updated);
   assert.deepEqual(api.index.types, updated);
   assert.deepEqual(api.index.entries, api.commits[0].entries);
+});
+
+test('an author can replace and remove optimized artwork without spurious reviews or stale paths', async () => {
+  const api = new Registry();
+  const icon = color => sharp({create: {width: 128, height: 128, channels: 3, background: color}})
+    .withXmp('<x>' + 'x'.repeat(512) + '</x>').webp({lossless: true}).toBuffer();
+  let bytes = await icon('red');
+  api.display = async (repo, options) => {
+    if (!bytes) return;
+    const {display, media} = await readDisplay(Buffer.from('{"icon":"icon.webp"}'), async () => bytes, options);
+    api.media = media;
+    return display;
+  };
+  const current = () => api.index.entries[0];
+  await propose(api, types, 'discover');
+  await api.merge(api.issues[0]);
+  const first = current().display.icon;
+  assert.match(first, /\.avif$/);
+  assert.equal(current().tracking.source.display.icon, 'sha256:' + hash('sha256', bytes));
+  await monitor(api, types);
+  assert.equal(api.issues.length, 1);
+  assert.equal(api.commits.length, 1);
+
+  bytes = await icon('blue');
+  await monitor(api, types);
+  await monitor(api, types);
+  assert.equal(api.issues.length, 2);
+  assert.equal(current().display.icon, first);
+  await api.merge(api.issues[1]);
+  const second = current().display.icon;
+  assert.match(second, /\.avif$/);
+  assert.notEqual(second, first);
+  assert.equal(current().tracking.source.display.icon, 'sha256:' + hash('sha256', bytes));
+  assert.equal(current().revision, 2);
+  await monitor(api, types);
+  assert.equal(api.issues.length, 2);
+  assert.equal(api.commits.length, 2);
+
+  bytes = await sharp({create: {width: 128, height: 128, channels: 3, background: 'green'}})
+    .webp({lossless: true}).toBuffer();
+  await monitor(api, types);
+  assert.equal(current().display.icon, second);
+  await api.merge(api.issues[2]);
+  assert.match(current().display.icon, /\.avif$/);
+  assert.notEqual(current().display.icon, second);
+  bytes = undefined;
+  await monitor(api, types);
+  assert.equal(current().display, undefined);
+  assert.equal(api.issues.length, 3);
 });
 
 test('untyped discoveries can be approved but unknown type IDs are rejected', async () => {

@@ -3,6 +3,8 @@ import {isDeepStrictEqual} from 'node:util';
 import {blockedEntry, blockedRepo, blockedSubmission} from './blocklist.mjs';
 import {checkEntry, checkIndex, discoveredEntry, identityKeys, manualSubmission, removalRecord, removedProject, topic} from './catalog.mjs';
 import {checkDisplay} from './display.mjs';
+import {approvedEntry, legacyPath, previewPath, publishedEntries} from './previews.mjs';
+import {withSource} from './patch.mjs';
 import {confirmedEntry, currentDraft, mergeDraft} from './drafts.mjs';
 import {closeDuplicate, sameEdit} from './duplicates.mjs';
 import {createRequest, hasLabel, isDeclined, labelSubmission} from './labels.mjs';
@@ -19,7 +21,7 @@ const unavailable = error => error.status === 404 || error.status === 410;
 async function load(api) {
   const {sha, index} = await api.readIndex();
   if (index) checkIndex(index);
-  return {sha, index, entries: index?.entries ?? [], removed: index?.removed ?? []};
+  return {sha, index, entries: index?.entries.map(approvedEntry) ?? [], removed: index?.removed ?? []};
 }
 
 async function publish(api, {sha, index, entries, removed}, types, message) {
@@ -27,7 +29,7 @@ async function publish(api, {sha, index, entries, removed}, types, message) {
   const updateTransport = !index || !isDeepStrictEqual(index.types, types) || entries.length !== index.entries.length ||
     entries.some(({issue, revision}, i) => issue !== index.entries[i].issue || revision !== index.entries[i].revision);
   const updatedAt = updateTransport ? new Date().toISOString() : index.updatedAt;
-  const next = {...index, version: 1, updatedAt, types, entries};
+  const next = {...index, version: 1, updatedAt, types, entries: publishedEntries(entries, index, api.media)};
   if (removed.length || index?.removed) next.removed = removed;
   checkIndex(next);
   const commit = await api.writeIndex(sha, next, message, {updateTransport});
@@ -55,10 +57,73 @@ export async function syncTypes(api, types) {
   console.log('index.bjson is unchanged. Skipping publication and cache refresh.');
 }
 
+// Migrate only verified sources. Each project must still belong to the approved
+// owner and reproduce its approved fingerprint, even when images are shared.
+export async function optimizeMedia(api, dryRun) {
+  const {sha, index, entries} = await load(api);
+  if (!index) return;
+  const published = [...index.entries];
+  const checked = new Set();
+  const replaced = new Set();
+  let before = 0, after = 0;
+  for (const [i, entry] of entries.entries()) {
+    const fields = ['icon', 'background'].filter(field => legacyPath.test(entry.display?.[field]));
+    if (!fields.length || blockedEntry(entry)) continue;
+    const migration = new Map();
+    let display;
+    try {
+      const repo = await api.repository(entry);
+      if (blockedRepo(repo) || repo.owner.id !== entry.tracking.ownerId) continue;
+      display = await api.display(repo, {previous: entry.display, migration});
+    } catch {
+      annotate('warning', `Could not read source for #${entry.issue}. Keeping published images.`);
+      continue;
+    }
+    const source = structuredClone(entry.tracking.source);
+    const reviewed = {...entry.display};
+    const delivered = {...published[i].display};
+    for (const field of fields) {
+      if (!migration.has(field)) {
+        annotate('warning', `Skipped #${entry.issue} ${field}. The approved source could not be verified.`);
+        continue;
+      }
+      const old = reviewed[field];
+      const id = display[field];
+      const bytes = api.media.get(id);
+      const size = migration.get(field);
+      const path = previewPath(bytes);
+      // Remember the original SHA even when the existing WebP is smaller.
+      if (source.display?.[field] === old) source.display[field] = id;
+      reviewed[field] = id;
+      if (bytes.length < size) {
+        delivered[field] = path;
+        api.media.set(path, bytes);
+        replaced.add(old);
+      }
+      if (!checked.has(old)) {
+        before += size;
+        after += Math.min(bytes.length, size);
+        checked.add(old);
+      }
+    }
+    if (!migration.size) continue;
+    const updated = withSource({...entry, display: reviewed}, entry.tracking.ownerId, source);
+    published[i] = {...updated, display: delivered};
+  }
+  console.log(`Checked ${checked.size} images, ${replaced.size} smaller AVIFs. ${before} bytes to ${after} bytes.`);
+  if (!checked.size || dryRun) return;
+  const updateTransport = replaced.size > 0;
+  const next = {...index, entries: published};
+  if (updateTransport) next.updatedAt = new Date().toISOString();
+  checkIndex(next);
+  const commit = await api.writeIndex(sha, next, 'Optimize extension images from verified sources', {updateTransport});
+  return reportPublication(commit, published, updateTransport);
+}
+
 // Only a successful read can establish that the author removed the manifest.
-async function attachDisplay(api, repo, entry) {
+async function attachDisplay(api, repo, entry, previous) {
   try {
-    const display = checkDisplay(await api.display?.(repo));
+    const display = checkDisplay(await api.display?.(repo, {previous: previous?.tracking.source.display}));
     if (display) entry.display = display;
     return true;
   } catch (error) {
@@ -69,7 +134,7 @@ async function attachDisplay(api, repo, entry) {
 
 async function readSource(api, repo, types, previous) {
   const observed = observe(repo, types, previous);
-  const verified = await attachDisplay(api, repo, observed.entry);
+  const verified = await attachDisplay(api, repo, observed.entry, previous);
   const warnings = reviewWarnings(api, repo, observed.warnings);
   if (verified) observeDisplay(observed, previous, warnings);
   return {observed, verified, warnings};

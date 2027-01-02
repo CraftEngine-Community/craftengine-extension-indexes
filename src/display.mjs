@@ -1,4 +1,5 @@
 import {createHash} from 'node:crypto';
+import {encodeAvif, legacyPath, sourceId, validImageDimensions} from './previews.mjs';
 import {listingText, textLimits} from './text.mjs';
 
 const MiB = 1024 * 1024;
@@ -9,7 +10,6 @@ const limits = {
 export const localizedFields = Object.keys(textLimits);
 const fields = [...localizedFields, 'accent', 'icon', 'background', 'discord', 'qq'];
 const locales = ['en', 'zh-Hans'];
-export const mediaPath = /^media\/[a-f0-9]{64}\.webp$/;
 const imageRules = {
   icon: 'Use a square PNG, JPEG or WebP with sides of 128–1024 px.',
   background: 'Use a PNG, JPEG or WebP 700–2800 px wide and 200–800 px high with an aspect ratio from 3:1 to 4:1.',
@@ -97,7 +97,7 @@ export function checkDisplay(value) {
   for (const field of Object.keys(limits)) {
     if (!Object.hasOwn(value, field)) continue;
     const path = value[field];
-    if (typeof path !== 'string' || !mediaPath.test(path)) {
+    if (typeof path !== 'string' || !(sourceId.test(path) || legacyPath.test(path))) {
       throw new Error(`Invalid display ${field} path`);
     }
     result[field] = path;
@@ -256,27 +256,28 @@ function imageInfo(bytes) {
       bytes.toString('latin1', 8, 12) === 'WEBP') return webpInfo(bytes);
 }
 
-function validateImage(field, bytes, source) {
-  if (!Object.hasOwn(limits, field) || !Buffer.isBuffer(bytes)) {
-    throw new DisplayFileError('Invalid display image size.');
-  }
+function checkPublishedSize(field, bytes) {
   const limit = limits[field];
-  if (source && bytes.length > limit.source) throw new DisplayFileError(`The original ${field} is too large.`);
-  if (!source && bytes.length > limit.published) {
+  if (bytes.length > limit.published) {
     throw new PublishedSizeError(
       `The encoded ${field} is ${Math.ceil(bytes.length / 1024)} KiB, above the ${limit.published / MiB} MiB publishing limit. ` +
       `Try exporting a copy at ${limit.recommended} px.`
     );
   }
+}
+
+function validateImage(field, bytes, source) {
+  if (!Object.hasOwn(limits, field) || !Buffer.isBuffer(bytes)) {
+    throw new DisplayFileError('Invalid display image size.');
+  }
+  if (source && bytes.length > limits[field].source) throw new DisplayFileError(`The original ${field} is too large.`);
+  if (!source) checkPublishedSize(field, bytes);
   const {format, width, height} = imageInfo(bytes) ?? {};
   if (!width || !height) throw new DisplayFileError(`Invalid or unsupported ${field} image.`);
   if (source && source.split('.').at(-1).toLowerCase().replace(/^jpeg$/, 'jpg') !== format) {
     throw new DisplayFileError(`The ${width} × ${height} px ${field} does not match its file extension.`);
   }
-  const valid = field === 'icon'
-    ? width === height && width >= 128 && width <= 1024
-    : width >= 700 && width <= 2800 && height >= 200 && height <= 800 && width >= 3 * height && width <= 4 * height;
-  if (!valid) {
+  if (!validImageDimensions(field, width, height)) {
     throw new DisplayFileError(`The image measures ${width} × ${height} px.`);
   }
   return format;
@@ -287,12 +288,14 @@ export function imagePath(field, bytes) {
   return `media/${createHash('sha256').update(bytes).digest('hex')}.webp`;
 }
 
-async function encodeWebP(field, bytes, format) {
-  // Only the discovery and review jobs need the native encoder.
+// Only pre-migration listings lack an original digest. Reproduce their old
+// fingerprint once to guard against publishing an unreviewed source change.
+async function legacyWebP(field, bytes, format) {
   const {default: sharp} = await import('sharp');
   try {
-    const image = sharp(bytes, {limitInputPixels: limits[field].pixels, autoOrient: true});
-    if (format === 'webp' && bytes.length <= limits[field].published) {
+    const image = sharp(bytes, {limitInputPixels: limits[field].pixels, autoOrient: true, pages: 1});
+    const animated = format === 'webp' && bytes.toString('latin1', 12, 16) === 'VP8X' && (bytes[20] & 2);
+    if (format === 'webp' && !animated && bytes.length <= limits[field].published) {
       // Preserve an existing WebP without another lossy generation.
       await image.stats();
       return bytes;
@@ -309,7 +312,7 @@ async function encodeWebP(field, bytes, format) {
   }
 }
 
-export async function readDisplay(bytes, readFile) {
+export async function readDisplay(bytes, readFile, {previous, migration} = {}) {
   const media = new Map();
   const warnings = {};
   let value;
@@ -333,6 +336,8 @@ export async function readDisplay(bytes, readFile) {
   }
   for (const [field, limit] of Object.entries(limits)) {
     if (!Object.hasOwn(value, field)) continue;
+    const prior = previous?.[field];
+    if (migration && !legacyPath.test(prior)) continue;
     const source = value[field];
     try {
       if (!imageSource(source)) {
@@ -342,10 +347,32 @@ export async function readDisplay(bytes, readFile) {
       }
       const original = await readFile(source, limit.source);
       const format = validateImage(field, original, source);
-      const image = await encodeWebP(field, original, format);
-      const path = imagePath(field, image);
-      display[field] = path;
-      media.set(path, image);
+      const id = 'sha256:' + createHash('sha256').update(original).digest('hex');
+      if (prior === id) {
+        display[field] = id;
+        continue;
+      }
+      let oldSize;
+      if (legacyPath.test(prior)) {
+        const legacy = await legacyWebP(field, original, format);
+        const matched = legacy.length <= limit.published && imagePath(field, legacy) === prior;
+        if (migration && !matched) continue;
+        if (!migration && matched) {
+          display[field] = prior;
+          continue;
+        }
+        oldSize = legacy.length;
+      }
+      let image;
+      try {
+        image = await encodeAvif(field, original);
+      } catch {
+        throw new DisplayFileError(`Could not decode or encode the ${field}. Check the source image.`);
+      }
+      checkPublishedSize(field, image);
+      display[field] = id;
+      media.set(id, image);
+      if (migration) migration.set(field, oldSize);
     } catch (error) {
       if (!(error instanceof DisplayFileError) && error.status !== 404) throw error;
       const reason = error.status === 404 ? `The ${field} file was not found on the source repository's default branch.` : error.message;

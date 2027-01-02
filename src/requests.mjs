@@ -29,7 +29,7 @@ function mediaReview({display}, previous) {
   const run = GITHUB_REPOSITORY && GITHUB_RUN_ID
     ? `[this workflow run](https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})`
     : 'the workflow run';
-  return `Download the \`extension-media\` artifact from ${run} and review the images whose filenames match the proposed \`display\` settings.`;
+  return `Download the \`extension-media\` artifact from ${run}. Match the hash after \`sha256:\` in each proposed \`display\` field to its \`.avif\` filename.`;
 }
 
 const fieldNames = {

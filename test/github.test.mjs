@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {GitHub, gitBlobSha} from '../src/github.mjs';
+import {previewPath} from '../src/previews.mjs';
 import {encodeTransport, transportPath} from '../src/transport.mjs';
 
 const repository = 'Owner/registry';
@@ -179,6 +180,28 @@ test('only an absent ref or empty repository is treated as uninitialized', async
     [ref, new Response(null, {status: 404})], [ref, new Response('{')], [ref, null], [ref, []],
   ]) {
     await assert.rejects(mock(responses).github.readIndex(), /HTTP|SHA|JSON/);
+  }
+});
+
+test('migration replaces files in one commit and shared images live until the last reference', async () => {
+  const source = `media/${'a'.repeat(64)}.webp`;
+  const before = {issue: 1, revision: 1, types: [], display: {icon: source}, tracking: {source: {display: {icon: source}}, patch: {}}};
+  const bytes = Buffer.from('0000ftypavif');
+  const icon = previewPath(bytes);
+  const after = {...before, display: {icon}, tracking: {source: {display: {icon: 'sha256:' + 'b'.repeat(64)}}, patch: {}}};
+  const shared = {...index, entries: [after, {...after, issue: 2}]};
+  const migrate = mock([{object: {sha: head}}, {...index, entries: [before, {...before, issue: 2}]}, commitResult(null)]);
+  await migrate.github.readIndex();
+  migrate.github.media.set(icon, bytes);
+  await migrate.github.writeIndex(head, shared, message);
+  const changes = migrate.calls[2].body.variables.input.fileChanges;
+  assert.deepEqual(changes.deletions, [{path: source}]);
+  assert.deepEqual(changes.additions.map(file => file.path), ['index.json', transportPath, icon]);
+  for (const entries of [[after], []]) {
+    const {github, calls} = mock([{object: {sha: head}}, shared, commitResult(null)]);
+    await github.readIndex();
+    await github.writeIndex(head, {...index, entries}, message);
+    assert.deepEqual(calls[2].body.variables.input.fileChanges.deletions, entries.length ? undefined : [{path: icon}]);
   }
 });
 

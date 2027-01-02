@@ -66,7 +66,8 @@ All keys are optional. The only additional keys are `discord` and `qq` at the to
 
 - `icon` must be square, 128–1024 px per side, up to 5 MiB.
 - `background` must be 700–2800 px wide and 200–800 px high, with a width-to-height ratio of 3:1 to 4:1 and a size up to 10 MiB. Keep the subject near the center for both wide and narrow crops.
-- The index automatically converts PNG and JPEG to WebP at the original dimensions before review. Keep compliant files in their existing format and resolution. If the issue reports that the encoded image exceeds 1 MiB per icon or 2 MiB per background, prepare a smaller copy.
+- The index converts new and replacement artwork directly to AVIF. Keep compliant source files in their existing format and resolution. If the issue reports that the encoded image exceeds 1 MiB per icon or 2 MiB per background, prepare a smaller copy.
+- Read published image paths from each listing's top-level `display`. The `sha256:` identifiers in `tracking` identify the original files.
 - Check actual image dimensions, byte size and format. Use PNG, JPEG or WebP with a matching extension. Use case-sensitive repository-relative paths with `/` separators and only ASCII letters, digits, dots, underscores and hyphens in each segment. No URLs, leading slash, empty segments, `.` or `..` segments.
 - `accent` takes a six-digit hex color in `#RRGGBB` format.
 

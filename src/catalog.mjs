@@ -1,6 +1,7 @@
 import {hash} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import {trackingFor} from './patch.mjs';
+import {approvedEntry} from './previews.mjs';
 import {checkCommunity, checkDisplay, checkTranslations, filterCommunity, filterTranslations} from './display.mjs';
 import {listingText} from './text.mjs';
 
@@ -221,7 +222,8 @@ export function checkIndex(index) {
     issues.add(item.issue);
     issues.add(item.request);
   }
-  for (const entry of index.entries) {
+  for (const published of index.entries) {
+    const entry = approvedEntry(published);
     checkEntry(entry, index.types);
     if (!Number.isSafeInteger(entry.issue) || entry.issue < 1 || issues.has(entry.issue) ||
         !Number.isSafeInteger(entry.revision) || entry.revision < 1) {

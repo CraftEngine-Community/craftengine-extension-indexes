@@ -1,0 +1,49 @@
+name: Optimize existing extension images
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Report savings without publishing images or refreshing the cache'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  optimize:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      published_sha: ${{ steps.publish.outputs.published_sha }}
+    concurrency:
+      group: extension-index
+      queue: max
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - id: publish
+        run: node src/cli.mjs optimize-media ${{ inputs.dry_run && '--dry-run' || '' }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+
+  refresh:
+    needs: optimize
+    if: ${{ needs.optimize.outputs.published_sha != '' }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/edgeone.yml
+    with:
+      published_sha: ${{ needs.optimize.outputs.published_sha }}
+    secrets:
+      EDGEONE_ZONE_ID: ${{ secrets.EDGEONE_ZONE_ID }}
+      TENCENT_SECRET_ID: ${{ secrets.TENCENT_SECRET_ID }}
+      TENCENT_SECRET_KEY: ${{ secrets.TENCENT_SECRET_KEY }}
