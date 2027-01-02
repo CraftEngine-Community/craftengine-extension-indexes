@@ -56,9 +56,11 @@ test('a proposal round-trips as data, including Markdown, without accepting untr
 
 test('bad snapshots and removal of a type still in use fail validation', () => {
   const entry = {...manualEntry('external', {source: 'https://example.com/repo', name: 'Pack', types: 'plugin'}, types), issue: 4, revision: 1};
-  const index = {version: 1, updatedAt: '2026-08-01T00:00:00Z', types, entries: [entry]};
+  const index = {version: 1, transportVersion: 2, updatedAt: '2026-08-01T00:00:00Z', types, entries: [entry]};
   checkIndex(index);
   assert.throws(() => checkIndex({...index, version: 2}));
+  assert.throws(() => checkIndex({...index, transportVersion: undefined}));
+  assert.throws(() => checkIndex({...index, transportVersion: 3}));
   assert.throws(() => checkIndex({...index, entries: [{...entry, revision: 0}]}));
   assert.throws(() => checkIndex({...index, entries: [entry, {...entry, issue: 5}]}));
   assert.throws(() => checkIndex({...index, entries: [entry, {...entry, url: 'https://example.com/another'}]}));
@@ -72,7 +74,7 @@ test('a mixed update removes deleted fields but holds replacements and additions
   const current = {
     ...entry, tracking, issue: 1, revision: 1,
     display: {
-      background: `media/${'a'.repeat(64)}.webp`,
+      background: `sha256:${'a'.repeat(64)}`,
       description: {en: 'Approved', 'zh-Hans': '原简介'},
       accent: '#ffeedd',
     },

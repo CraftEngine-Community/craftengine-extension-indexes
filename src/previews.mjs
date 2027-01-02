@@ -5,22 +5,29 @@ import {applyPatch} from './patch.mjs';
 const fields = ['icon', 'background'];
 export const sourceId = /^sha256:[a-f0-9]{64}$/;
 const mediaPath = /^media\/[a-f0-9]{64}\.(?:webp|avif)$/;
-export const legacyPath = /^media\/[a-f0-9]{64}\.webp$/;
+
+function requireSourceId(id) {
+  if (typeof id !== 'string' || !sourceId.test(id)) throw new Error('Missing approved image source');
+  return id;
+}
 
 // Reviews compare the author's original bytes. Only public display fields point
 // at the encoded file. A reviewer may have kept an older image via a patch.
 export function approvedEntry(entry) {
-  if (!fields.some(field => entry.display?.[field] !== undefined)) return entry;
   const {source, patch} = entry.tracking ?? {};
+  // A patch can hide or replace an image. The author's baseline still needs its own digest.
+  for (const field of fields) {
+    const id = source?.display?.[field];
+    if (id !== undefined) requireSourceId(id);
+  }
+  if (!fields.some(field => entry.display?.[field] !== undefined)) return entry;
   const reviewed = source && patch && applyPatch(source, patch).display;
   const display = {...entry.display};
   for (const field of fields) {
     const file = display[field];
     if (file === undefined) continue;
     if (typeof file !== 'string' || !mediaPath.test(file)) throw new Error('Invalid display image path');
-    if (typeof reviewed?.[field] === 'string' && sourceId.test(reviewed[field])) {
-      display[field] = reviewed[field];
-    } else if (!legacyPath.test(file)) throw new Error('Missing approved image source');
+    display[field] = requireSourceId(reviewed?.[field]);
   }
   return {...entry, display};
 }
@@ -132,8 +139,8 @@ export function publishedEntries(entries, previous, media) {
     const approved = old && approvedEntry(old);
     const display = {...entry.display};
     for (const field of fields) {
-      const id = display[field];
-      if (!id) continue;
+      if (display[field] === undefined) continue;
+      const id = requireSourceId(display[field]);
       if (id === approved?.display?.[field]) {
         display[field] = old.display[field];
         continue;

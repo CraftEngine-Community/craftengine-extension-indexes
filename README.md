@@ -222,14 +222,14 @@ At minutes 02 and 32 of each hour, the workflow only resumes work due for retry.
 </details>
 
 <details>
-<summary>Review records, Wiki publishing and v2 migration</summary>
+<summary>Review records and Wiki publishing</summary>
 
 **Review records** — On the `data` branch, `index.json` is a compact directory. Its `projects` object maps each `issue@revision` key to a name and optional byline, as in `"51@2": "Paper Lanterns · Starlight Studio"`. The `removed` list contains only the original issue numbers of removed projects.
 
 Full records are grouped by original issue number in ranges of 100. For example, project #51 is in `entries/0-99/51.json` and the removal record for project #8 is in `removed/0-99/8.json`.
 
 - In a project record, `tracking.source` holds the last confirmed repository data and `tracking.ownerId` identifies the owner. `tracking.patch` stores manual edits as a JSON Merge Patch. A `null` removes a field. Arrays are replaced in full.
-- The top-level `display` points to images in `media/`, named by the published file’s SHA-256. The `sha256:` identifiers under `tracking` refer to the author’s originals. Unchanged originals reuse published images. An image is removed only after its last reference is gone and remains recoverable in Git history.
+- The top-level `display` points to images in `media/`, named by the published file’s SHA-256. The `sha256:` identifiers under `tracking` refer to the author’s originals. An unchanged original keeps its published URL, including for existing WebP images. New and replacement images are encoded directly from the originals to AVIF. An image is removed only after its last reference is gone and remains recoverable in Git history.
 
 **Static Wiki index** — Whenever you publish or run **Sync index configuration**, the workflow generates the Wiki files and commits all changes together. Routine updates require no Wiki rebuild.
 
@@ -237,12 +237,5 @@ Full records are grouped by original issue number in ranges of 100. For example,
 - Other listings are grouped by original issue number in ranges of 100. The Wiki filters and sorts the entire directory locally and loads the chunks needed for each page. Opening a card’s details requires no further request.
 - Focusing the search box or opening a search link can fetch the remaining public details in one request. The Wiki searches both languages, names, bylines and project URLs locally. A page missing more than four chunks uses the same aggregate file. When only one chunk exists, it also serves as the search file. Images load as cards approach the viewport.
 - Both detail and search files use `chunks/<sha256>.bjson`, where the hash is the file’s SHA-256 digest in 64 lowercase hexadecimal characters.
-
-**Migrating from v1** — The updated workflows skip automatic sync and block publication on a v1 index until you run the migration. Versions 1 and 2 are incompatible, so coordinate the two repositories’ releases.
-
-1. Configure EdgeOne first. Allow `^/chunks/([0-9a-f]{64}[.]bjson)$` in both access and origin rewrite rules and fetch the matching path on the `data` branch. Allow both `.webp` and `.avif` images. Use the same CORS and long-term caching settings for chunks as for `media/`. Keep a short cache lifetime for `/index.bjson` and purge only that URL when it changes.
-2. To preview the expected files and sizes, run `node src/cli.mjs migrate-directory --dry-run` locally. This preview is available only from the CLI.
-3. Manually run [Migrate extension directory and images](https://github.com/CraftEngine-Community/craftengine-extension-indexes/actions/workflows/optimize-media.yml) once on `main`. The workflow takes no inputs and publishes the directory, Wiki chunks and images together. It replaces an existing WebP only if it can verify the author’s original and the resulting AVIF is smaller.
-4. Deploy the matching Wiki version immediately afterward. Verify that the index, chunks and images load. Users with the previous Wiki open should refresh their tabs. Once migration is verified, you can remove this one-time workflow.
 
 </details>

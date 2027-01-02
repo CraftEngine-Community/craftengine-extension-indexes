@@ -1,11 +1,11 @@
-import {createHash} from 'node:crypto';
-import {encodeAvif, legacyPath, sourceId, validImageDimensions} from './previews.mjs';
+import {hash} from 'node:crypto';
+import {encodeAvif, sourceId, validImageDimensions} from './previews.mjs';
 import {listingText, textLimits} from './text.mjs';
 
 const MiB = 1024 * 1024;
 const limits = {
-  icon: {source: 5 * MiB, published: MiB, pixels: 1024 * 1024, recommended: '256 × 256'},
-  background: {source: 10 * MiB, published: 2 * MiB, pixels: 2800 * 800, recommended: '2100 × 600'},
+  icon: {source: 5 * MiB, published: MiB, recommended: '256 × 256'},
+  background: {source: 10 * MiB, published: 2 * MiB, recommended: '2100 × 600'},
 };
 export const localizedFields = Object.keys(textLimits);
 const fields = [...localizedFields, 'accent', 'icon', 'background', 'discord', 'qq'];
@@ -79,6 +79,9 @@ export function checkCommunity(input) {
   return result;
 }
 
+// Older bot Issues identify proposed images by their published WebP paths.
+const issueImagePath = /^media\/[a-f0-9]{64}\.webp$/;
+
 function imageSource(path) {
   return typeof path === 'string' && /\.(?:png|jpe?g|webp)$/i.test(path) &&
     path.split('/').every(part => /^[a-zA-Z0-9._-]+$/.test(part) && part !== '.' && part !== '..');
@@ -97,7 +100,7 @@ export function checkDisplay(value) {
   for (const field of Object.keys(limits)) {
     if (!Object.hasOwn(value, field)) continue;
     const path = value[field];
-    if (typeof path !== 'string' || !(sourceId.test(path) || legacyPath.test(path))) {
+    if (typeof path !== 'string' || !(sourceId.test(path) || issueImagePath.test(path))) {
       throw new Error(`Invalid display ${field} path`);
     }
     result[field] = path;
@@ -266,53 +269,20 @@ function checkPublishedSize(field, bytes) {
   }
 }
 
-function validateImage(field, bytes, source) {
-  if (!Object.hasOwn(limits, field) || !Buffer.isBuffer(bytes)) {
-    throw new DisplayFileError('Invalid display image size.');
-  }
-  if (source && bytes.length > limits[field].source) throw new DisplayFileError(`The original ${field} is too large.`);
-  if (!source) checkPublishedSize(field, bytes);
+function validateOriginal(field, bytes, source) {
+  if (!Buffer.isBuffer(bytes)) throw new DisplayFileError('Invalid display image size.');
+  if (bytes.length > limits[field].source) throw new DisplayFileError(`The original ${field} is too large.`);
   const {format, width, height} = imageInfo(bytes) ?? {};
   if (!width || !height) throw new DisplayFileError(`Invalid or unsupported ${field} image.`);
-  if (source && source.split('.').at(-1).toLowerCase().replace(/^jpeg$/, 'jpg') !== format) {
+  if (source.split('.').at(-1).toLowerCase().replace(/^jpeg$/, 'jpg') !== format) {
     throw new DisplayFileError(`The ${width} × ${height} px ${field} does not match its file extension.`);
   }
   if (!validImageDimensions(field, width, height)) {
     throw new DisplayFileError(`The image measures ${width} × ${height} px.`);
   }
-  return format;
 }
 
-export function imagePath(field, bytes) {
-  if (validateImage(field, bytes) !== 'webp') throw new DisplayFileError('Expected a WebP image for publication.');
-  return `media/${createHash('sha256').update(bytes).digest('hex')}.webp`;
-}
-
-// Only pre-migration listings lack an original digest. Reproduce their old
-// fingerprint once to guard against publishing an unreviewed source change.
-async function legacyWebP(field, bytes, format) {
-  const {default: sharp} = await import('sharp');
-  try {
-    const image = sharp(bytes, {limitInputPixels: limits[field].pixels, autoOrient: true, pages: 1});
-    const animated = format === 'webp' && bytes.toString('latin1', 12, 16) === 'VP8X' && (bytes[20] & 2);
-    if (format === 'webp' && !animated && bytes.length <= limits[field].published) {
-      // Preserve an existing WebP without another lossy generation.
-      await image.stats();
-      return bytes;
-    }
-    if (field === 'icon') return await image.webp({lossless: true}).toBuffer();
-
-    const compressed = await image.clone().webp({quality: 90, smartSubsample: true}).toBuffer();
-    if (format !== 'png') return compressed;
-    // Pixel art can be smaller in lossless mode than in photographic mode.
-    const lossless = await image.webp({lossless: true}).toBuffer();
-    return lossless.length <= compressed.length ? lossless : compressed;
-  } catch {
-    throw new DisplayFileError(`Could not decode or encode the ${field}. Check the source image.`);
-  }
-}
-
-export async function readDisplay(bytes, readFile, {previous, migration} = {}) {
+export async function readDisplay(bytes, readFile, {previous} = {}) {
   const media = new Map();
   const warnings = {};
   let value;
@@ -336,8 +306,6 @@ export async function readDisplay(bytes, readFile, {previous, migration} = {}) {
   }
   for (const [field, limit] of Object.entries(limits)) {
     if (!Object.hasOwn(value, field)) continue;
-    const prior = previous?.[field];
-    if (migration && !legacyPath.test(prior)) continue;
     const source = value[field];
     try {
       if (!imageSource(source)) {
@@ -346,22 +314,11 @@ export async function readDisplay(bytes, readFile, {previous, migration} = {}) {
         );
       }
       const original = await readFile(source, limit.source);
-      const format = validateImage(field, original, source);
-      const id = 'sha256:' + createHash('sha256').update(original).digest('hex');
-      if (prior === id) {
+      validateOriginal(field, original, source);
+      const id = 'sha256:' + hash('sha256', original);
+      if (previous?.[field] === id) {
         display[field] = id;
         continue;
-      }
-      let oldSize;
-      if (legacyPath.test(prior)) {
-        const legacy = await legacyWebP(field, original, format);
-        const matched = legacy.length <= limit.published && imagePath(field, legacy) === prior;
-        if (migration && !matched) continue;
-        if (!migration && matched) {
-          display[field] = prior;
-          continue;
-        }
-        oldSize = legacy.length;
       }
       let image;
       try {
@@ -372,7 +329,6 @@ export async function readDisplay(bytes, readFile, {previous, migration} = {}) {
       checkPublishedSize(field, image);
       display[field] = id;
       media.set(id, image);
-      if (migration) migration.set(field, oldSize);
     } catch (error) {
       if (!(error instanceof DisplayFileError) && error.status !== 404) throw error;
       const reason = error.status === 404 ? `The ${field} file was not found on the source repository's default branch.` : error.message;

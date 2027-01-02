@@ -411,17 +411,11 @@ export class GitHub {
     }
     requireIndexObject(manifest);
     const files = new Map([['index.json', text]]);
-    let index = manifest;
-    if (Object.hasOwn(manifest, 'projects')) {
-      index = await joinIndex(manifest, async paths => {
-        const records = await this.#readRecords(sha, paths);
-        for (const [path, value] of records) files.set(path, value);
-        return records;
-      });
-    } else if (manifest.transportVersion !== undefined || !Array.isArray(manifest.entries)) {
-      // Only the original unversioned transport may supply a single-file migration input.
-      throw new Error('Invalid directory manifest in data:index.json');
-    }
+    const index = await joinIndex(manifest, async paths => {
+      const records = await this.#readRecords(sha, paths);
+      for (const [path, value] of records) files.set(path, value);
+      return records;
+    });
     this.#published = {sha, index, files, media: referencedMedia(index)};
     return this.#published;
   }
@@ -472,7 +466,7 @@ export class GitHub {
     return result.tree;
   }
 
-  // The Contents API can transcode binary data. EdgeOne only needs the root blob ID and size.
+  // The Contents API can transcode binary data. Cache refresh only needs the root blob ID and size.
   async transportBlob(sha) {
     const root = await this.#tree(sha);
     return blobInfo(root.find(entry => entry.path === transportPath));
@@ -524,7 +518,7 @@ export class GitHub {
     const previous = expectedHead === null ? null : await this.#publishedAt(expectedHead);
     // A monitor run may also hold images for pending reviews. Only publish new approved references.
     const referenced = referencedMedia(index);
-    const {additions, deletions} = updateTransport || !previous?.index.transportVersion
+    const {additions, deletions} = updateTransport || expectedHead === null
       ? await this.#transportChanges(expectedHead, index) : {additions: [], deletions: []};
     for (const file of referenced.keys()) {
       if (previous?.media.has(file)) continue;

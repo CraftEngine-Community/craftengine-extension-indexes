@@ -4,6 +4,7 @@ import {trackingFor} from './patch.mjs';
 import {approvedEntry} from './previews.mjs';
 import {checkCommunity, checkDisplay, checkTranslations, filterCommunity, filterTranslations} from './display.mjs';
 import {listingText} from './text.mjs';
+import {transportVersion} from './transport.mjs';
 
 export const topic = 'craftengine-extension';
 
@@ -199,7 +200,8 @@ export function removedProject(removed, entry) {
 }
 
 export function checkIndex(index) {
-  if (index?.version !== 1 || !Array.isArray(index.entries) || !Number.isFinite(Date.parse(index.updatedAt))) {
+  if (index?.version !== 1 || index.transportVersion !== transportVersion ||
+      !Array.isArray(index.entries) || !Number.isFinite(Date.parse(index.updatedAt))) {
     throw new Error('Invalid index.json');
   }
   checkTypes(index.types);

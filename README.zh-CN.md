@@ -222,14 +222,14 @@ https://qun.qq.com/universal-share/share
 </details>
 
 <details>
-<summary>审核记录、Wiki 发布与 v2 迁移</summary>
+<summary>审核记录与 Wiki 发布</summary>
 
 **审核记录**　`data` 分支的 `index.json` 是轻量清单。`projects` 用 `issue@revision` 对应项目名称和可选署名，例如 `"51@2": "纸灯笼 · 星光工坊"`。`removed` 只列出已移除项目的原始 Issue 编号。
 
 完整记录按原始 Issue 编号分目录存放，每个目录覆盖 100 个编号。例如，项目 #51 的记录在 `entries/0-99/51.json`，已移除项目 #8 的记录在 `removed/0-99/8.json`。
 
 - 项目记录中的 `tracking.source` 和 `tracking.ownerId` 保存上次确认的仓库数据和所有者账号 ID。`tracking.patch` 用 JSON Merge Patch 记录人工修改，`null` 删除字段，数组整组替换。
-- 项目外层的 `display` 指向 `media/` 中的发布图片，文件名取自发布文件的 SHA-256。`tracking` 下的 `sha256:` 标识对应作者的原图。原图未变时复用发布图片，旧图在最后一个引用消失后才会移除，可从 Git 历史恢复。
+- 项目外层的 `display` 指向 `media/` 中的发布图片，文件名取自发布文件的 SHA-256。`tracking` 下的 `sha256:` 标识对应作者的原图。原图未变时沿用已发布的图片地址，包括已有的 WebP。新增或更换的图片都从原图直接编码为 AVIF。旧图在最后一个引用消失后才会移除，可从 Git 历史恢复。
 
 **Wiki 静态索引**　发布和 **Sync index configuration** 会自动生成 Wiki 所需文件，所有变更在一次提交中生效。日常更新无需重建 Wiki。
 
@@ -237,12 +237,5 @@ https://qun.qq.com/universal-share/share
 - 其余项目按原始 Issue 编号每 100 个编号分一块。Wiki 在本地对全部项目筛选和排序，按需加载当前页的分块。点开卡片无需再取详情。
 - 聚焦搜索框或打开带搜索词的链接时，Wiki 可一次取回剩余项目的公开详情，在本地搜索中英文描述、名称、作者和项目链接。当前页缺少的分块超过 4 个时也复用这个文件。若只剩一块，搜索和翻页使用同一文件。图片仍按可见范围加载。
 - 分块和搜索文件均使用 `chunks/<sha256>.bjson`，其中 `<sha256>` 是文件内容的 SHA-256 值，用 64 个小写十六进制字符表示。
-
-**从 v1 迁移**　新版工作流遇到旧索引会跳过自动同步，并阻止发布，直到手动迁移完成。v1 和 v2 不兼容，请协调两个仓库的上线时间。
-
-1. 先配置 EdgeOne。访问限制和回源重写规则都要匹配 `^/chunks/([0-9a-f]{64}[.]bjson)$`，回源到 `data` 分支的同名路径，图片同时支持 `.webp` 和 `.avif`。分块沿用 `media/` 的 CORS 和长期缓存设置。`/index.bjson` 保留短缓存，更新后只刷新这个地址。
-2. 如需预演，仅在本地执行 `node src/cli.mjs migrate-directory --dry-run`，查看预计生成的文件及大小。
-3. 在 `main` 手动运行一次 [Migrate extension directory and images](https://github.com/CraftEngine-Community/craftengine-extension-indexes/actions/workflows/optimize-media.yml)。工作流没有输入参数，启动后直接将目录、Wiki 分块和图片一起发布。仅当能核验作者原图且转码后的 AVIF 更小时才会替换旧 WebP。
-4. 随即部署配套的 Wiki，确认入口、分块和图片可访问。已打开旧版 Wiki 的用户需刷新标签页。确认迁移成功后可移除这项一次性工作流。
 
 </details>

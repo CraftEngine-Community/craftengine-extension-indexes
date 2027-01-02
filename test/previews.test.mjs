@@ -3,11 +3,11 @@ import {hash} from 'node:crypto';
 import {crc32} from 'node:zlib';
 import test from 'node:test';
 import sharp from 'sharp';
-import {imagePath, readDisplay} from '../src/display.mjs';
+import {readDisplay} from '../src/display.mjs';
 import {withSource} from '../src/patch.mjs';
 import {approvedEntry, previewPath, publishedEntries, referencedMedia} from '../src/previews.mjs';
-import {encodeTransport} from '../src/transport.mjs';
-import {migrateDirectory, syncTypes} from '../src/workflows.mjs';
+import {issueFor, readRequest} from '../src/requests.mjs';
+import {changesFor, observe, observeDisplay} from '../src/tracking.mjs';
 
 function sample(width, height, frames = 1) {
   const pixels = Buffer.alloc(width * height * frames * 4);
@@ -99,122 +99,100 @@ test('the first PNG frame keeps its offset and alpha even with a separate poster
   assert.equal(pixels[start + 64 * 4 + 3], 0);
 });
 
-function oldListing(bytes) {
-  const icon = imagePath('icon', bytes);
-  const entry = {
-    source: 'github', url: 'https://github.com/Owner/Project', repositoryId: 17,
-    issue: 1, revision: 2, name: 'Project', author: 'Owner', types: [], description: '', display: {icon},
-  };
-  return {
-    version: 1, updatedAt: '2025-01-01T00:00:00Z', entries: [withSource(entry, 42, entry)],
-    types: {plugin: {en: 'Plugin', 'zh-Hans': '插件'}},
-  };
-}
+const types = {plugin: {en: 'Plugin', 'zh-Hans': '插件'}};
+const repo = {id: 17, owner: {id: 42}, private: false, full_name: 'Owner/Project', description: '', topics: []};
+const project = {...observe(repo, types).entry, issue: 1, revision: 2};
+const webp = 'media/' + 'a'.repeat(64) + '.webp';
 
-function backfill(bytes) {
-  return {
-    index: oldListing(bytes), media: new Map(), commits: [], reads: 0, syncs: 0,
-    async readIndex() { return {sha: 'current', index: this.index}; },
-    async repository() { return {full_name: 'Owner/Project', owner: {id: 42}}; },
-    async display(repo, options) {
-      this.reads++;
-      const {display, media} = await readDisplay(manifest, async () => bytes, options);
-      this.media = media;
-      return display;
-    },
-    async writeIndex(sha, updated, message, {updateTransport}) {
-      assert.equal(sha, 'current');
-      this.commits.push(updateTransport);
-      this.index = updated;
-      return {sha: 'updated', verified: true};
-    },
-    async syncTransport(sha, index) {
-      assert.equal(sha, 'current');
-      assert.equal(index, this.index);
-      this.syncs++;
-    },
-  };
-}
+test('unchanged originals reuse published WebPs and changed originals always produce AVIF', async () => {
+  const solid = color => sharp({create: {width: 128, height: 128, channels: 3, background: color}});
+  const original = await solid('red').webp({lossless: true}).toBuffer();
+  const entry = {...project, display: {icon: rawId(original)}};
+  const approved = withSource(entry, repo.owner.id, entry);
+  const published = {...approved, display: {icon: webp}};
+  const previous = {entries: [published]};
+  const unchanged = await readDisplay(manifest, async () => original, {previous: approved.tracking.source.display});
+  assert.deepEqual(unchanged.display, entry.display);
+  assert.equal(unchanged.media.size, 0);
+  assert.deepEqual(approvedEntry(published), approved);
+  assert.deepEqual([...referencedMedia(previous)], [[webp, 'icon']]);
+  assert.deepEqual(publishedEntries([approved], previous, unchanged.media), [published]);
 
-test('only manual migration replaces an existing WebP even for one byte saved', async t => {
-  const output = t.mock.method(console, 'log', () => {});
-  t.mock.method(console, 'warn', () => {});
-  const bytes = await sharp({create: {width: 128, height: 128, channels: 3, background: 'pink'}})
-    .withXmp('<x>' + 'A'.repeat(240) + '</x>').webp({lossless: true}).toBuffer();
-  const api = backfill(bytes);
-  const old = api.index;
-  await syncTypes(api, {...old.types, pack: {en: 'Pack', 'zh-Hans': '包'}});
-  assert.deepEqual(api.index.entries, old.entries);
-  assert.equal(api.reads, 0);
-  await migrateDirectory(api, true);
-  assert.deepEqual(api.commits, []);
-  assert.equal(api.syncs, 0);
-  assert.equal(api.index, old);
-  assert.ok(output.mock.calls.some(({arguments: [line]}) => /^media\/[a-f0-9]{64}\.avif \(\d+ bytes\)$/.test(line)));
-  await migrateDirectory(api);
-  assert.equal(api.index.transportVersion, 2);
-  const [entry] = api.index.entries;
-  assert.equal(entry.revision, old.entries[0].revision);
-  assert.equal(approvedEntry(entry).display.icon, rawId(bytes));
-  const path = entry.display.icon;
-  const encoded = api.media.get(path);
-  assert.equal(path, previewPath(encoded));
-  assert.ok(bytes.length > encoded.length && bytes.length - encoded.length < bytes.length / 10);
-  assert.deepEqual([...referencedMedia(api.index).keys()], [path]);
-  assert.notDeepEqual(encodeTransport(api.index), encodeTransport({...api.index, entries: old.entries}));
-  await migrateDirectory(api);
-  assert.equal(api.reads, 2);
-  assert.equal(api.syncs, 1);
-  assert.deepEqual(api.commits, [true]);
+  const replacement = await solid('blue').webp({lossless: true}).toBuffer();
+  const {display, media} = await readDisplay(manifest, async () => replacement, {previous: approved.tracking.source.display});
+  assert.equal(display.icon, rawId(replacement));
+  const updated = {...project, display, revision: 3};
+  const [next] = publishedEntries([withSource(updated, repo.owner.id, updated)], previous, media);
+  const bytes = media.get(display.icon);
+  assert.ok(bytes.length > replacement.length);
+  assert.equal(next.display.icon, previewPath(bytes));
+  assert.equal(approvedEntry(next).display.icon, rawId(replacement));
+  assert.equal(published.display.icon, webp);
 });
 
-test('small historical WebPs keep their URL and get a source digest, new uploads always use AVIF', async () => {
-  const bytes = await sharp({create: {width: 128, height: 128, channels: 3, background: 'red'}})
-    .webp({lossless: true}).toBuffer();
-  const api = backfill(bytes);
-  const old = api.index;
-  const oldDisplay = old.entries[0].display;
-  const waiting = await readDisplay(manifest, async () => bytes, {previous: oldDisplay});
-  assert.deepEqual(waiting.display, oldDisplay);
-  await migrateDirectory(api);
-  assert.deepEqual(api.commits, [true]);
-  assert.equal(api.index.transportVersion, 2);
-  assert.equal(api.index.updatedAt, old.updatedAt);
-  assert.deepEqual(encodeTransport(api.index), encodeTransport(old));
-  const approved = approvedEntry(api.index.entries[0]);
-  assert.equal(approved.display.icon, rawId(bytes));
-  const fresh = await readDisplay(manifest, async () => bytes);
-  const path = publishedEntries([approved], null, fresh.media)[0].display.icon;
-  assert.match(path, /\.avif$/);
-  assert.ok(fresh.media.get(path).length > bytes.length);
-  assert.deepEqual(publishedEntries([approved], api.index, new Map()), api.index.entries);
-  await migrateDirectory(api);
-  assert.equal(api.reads, 1);
-  assert.equal(api.syncs, 1);
-  assert.deepEqual(api.commits, [true]);
+test('a retained WebP follows the reviewed override while new author changes still trigger review', () => {
+  const original = {icon: rawId('approved original')};
+  const baseline = {icon: rawId('author update')};
+  const tracked = withSource({...project, display: original}, repo.owner.id, {...project, display: baseline});
+  const published = {...tracked, display: {icon: webp}};
+  const current = approvedEntry(published);
+  assert.deepEqual(current.tracking.source.display, baseline);
+  assert.deepEqual(current.tracking.patch.display, original);
+  assert.deepEqual(current.display, original);
+  assert.deepEqual(publishedEntries([current], {entries: [published]}, new Map()), [published]);
 
-  // A later verification that only adds a source hash must not trigger a cache refresh.
-  const migrated = backfill(bytes);
-  migrated.index.transportVersion = 2;
-  await migrateDirectory(migrated);
-  assert.deepEqual(migrated.commits, [false]);
-  assert.deepEqual(migrated.index, api.index);
-});
-
-test('unavailable, transferred or changed sources cannot bypass review during migration', async t => {
-  t.mock.method(console, 'warn', () => {});
-  const bytes = await sample(256, 256);
-  const changed = await sample(128, 128);
-  for (const override of [
-    {display: async () => undefined},
-    {display: async () => { throw new Error('Unavailable repository'); }},
-    {display: async (repo, options) => (await readDisplay(manifest, async () => changed, options)).display},
-    {repository: async () => ({full_name: 'Other/Project', owner: {id: 99}})},
-  ]) {
-    const api = {...backfill(bytes), ...override};
-    const old = structuredClone(api.index);
-    await migrateDirectory(api);
-    assert.deepEqual(api.commits, [true]);
-    assert.deepEqual(api.index, {...old, transportVersion: 2});
+  function observed(display) {
+    const result = observe(repo, types, current);
+    result.entry.display = display;
+    observeDisplay(result, current);
+    return result;
   }
+  assert.deepEqual(changesFor(current, observed(baseline), types), {listed: current});
+  const changed = {icon: rawId('another update')};
+  const {listed, proposal} = changesFor(current, observed(changed), types);
+  assert.equal(listed, current);
+  assert.deepEqual(proposal.display, changed);
+});
+
+test('both the original baseline and effective approval require a digest, even under a patch', () => {
+  const digest = rawId('image');
+  for (const field of ['icon', 'background']) {
+    const retained = {display: {[field]: webp}};
+    const source = {display: {[field]: digest}};
+    for (const entry of [
+      retained,
+      {...retained, tracking: {source: retained, patch: source}},
+      {tracking: {source: retained, patch: {display: null}}},
+      {...retained, tracking: {source, patch: retained}},
+      {...retained, tracking: {source, patch: {display: {[field]: null}}}},
+    ]) assert.throws(() => approvedEntry(entry), /Missing approved image source/);
+    assert.deepEqual(approvedEntry({...retained, tracking: {source, patch: {}}}).display, source.display);
+  }
+});
+
+test('historical bot Issues remain readable but their image paths cannot act as approved originals', () => {
+  const entry = {...project, display: {icon: webp}};
+  const issue = {...issueFor(entry, true, types), user: {login: 'github-actions[bot]'}};
+  const request = readRequest(issue, types);
+  assert.equal(request.entry.display.icon, webp);
+  assert.throws(() => publishedEntries([request.entry], null, new Map()), /Missing approved image source/);
+  for (const path of [webp.replace('.webp', '.avif'), '../' + webp, 'https://example.org/' + webp]) {
+    assert.throws(() => readRequest({...issue, body: issue.body.replace(webp, path)}, types), /Invalid display icon/);
+  }
+});
+
+test('invalid source images never bypass validation with a matching digest, and read failures propagate', async () => {
+  const tooSmall = await sample(127, 127);
+  const wrongFormat = await sharp(await sample(128, 128)).png().toBuffer();
+  for (const [bytes, message] of [
+    [tooSmall, /127 × 127/], [wrongFormat, /file extension/],
+    [Buffer.alloc(5 * 1024 * 1024 + 1), /too large/], [Buffer.from('broken'), /Invalid or unsupported/],
+  ]) {
+    const result = await readDisplay(manifest, async () => bytes, {previous: {icon: rawId(bytes)}});
+    assert.match(result.warnings.icon, message);
+    assert.equal(result.display, undefined);
+    assert.equal(result.media.size, 0);
+  }
+  const failure = new Error('Source unavailable');
+  await assert.rejects(readDisplay(manifest, async () => { throw failure; }), error => error === failure);
 });

@@ -96,7 +96,3 @@ export function encodeDirectory({version, updatedAt, types, entries}) {
   ];
   return new Map([[transportPath, compress(directory)], ...files]);
 }
-
-export function encodeTransport(index) {
-  return encodeDirectory(index).get(transportPath);
-}

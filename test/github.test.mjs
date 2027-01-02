@@ -5,7 +5,7 @@ import {GitHub, gitBlobSha, RateLimitError} from '../src/github.mjs';
 import {withSource} from '../src/patch.mjs';
 import {previewPath} from '../src/previews.mjs';
 import {splitIndex} from '../src/storage.mjs';
-import {encodeDirectory, encodeTransport, transportPath} from '../src/transport.mjs';
+import {encodeDirectory, transportPath} from '../src/transport.mjs';
 
 const repository = 'Owner/registry';
 const token = 'test-token';
@@ -19,7 +19,7 @@ const index = {
 };
 const content = splitIndex(index).get('index.json');
 const previousManifest = () => new Response(splitIndex({...index, updatedAt: '2026-07-31T00:00:00.000Z'}).get('index.json'));
-const indexBytes = encodeTransport(index);
+const indexBytes = encodeDirectory(index).get(transportPath);
 const compressed = indexBytes.toString('base64');
 const rootSha = gitBlobSha(indexBytes);
 const message = 'Update index';
@@ -516,57 +516,51 @@ test('rejects unsafe references and mixed manifest formats before requesting any
   }
 });
 
-test('migration replaces files in one commit and shared images live until the last reference', async () => {
-  const source = `media/${'a'.repeat(64)}.webp`;
+test('single-file indexes cannot be read or overwritten as current manifests', async () => {
+  const {transportVersion, ...singleFile} = catalog;
+  const {github, calls} = mock([{object: {sha: head}}, singleFile, singleFile]);
+  await assert.rejects(github.readIndex(), /manifest/);
+  await assert.rejects(github.writeIndex(head, catalog, message, {updateTransport: false}), /manifest/);
+  await assert.rejects(github.writeIndex(null, singleFile, message), /manifest/);
+  assert.deepEqual(calls.map(call => call.method), ['GET', 'GET', 'GET']);
+});
+
+test('approved image changes publish atomically and shared images live until the last reference', async () => {
+  const webp = `media/${'a'.repeat(64)}.webp`;
   const bytes = Buffer.from('0000ftypavif');
   const icon = previewPath(bytes);
-  function listing(issue, reviewed, delivered) {
+  function listing(issue, revision, reviewed, delivered) {
     const entry = {
-      issue, revision: 1, types: [], repositoryId: issue, source: 'github',
+      issue, revision, types: [], repositoryId: issue, source: 'github',
       url: `https://github.com/Owner/Plugin-${issue}`, name: `Plugin-${issue}`, author: 'Owner', description: '',
       display: {icon: reviewed},
     };
     return {...withSource(entry, 3, entry), display: {icon: delivered}};
   }
-  const {transportVersion, ...legacy} = index;
-  const before = {...legacy, entries: [1, 2].map(issue => listing(issue, source, source))};
-  const shared = {...index, entries: [1, 2].map(issue => listing(issue, 'sha256:' + 'b'.repeat(64), icon))};
-  const migrate = mock([
-    {object: {sha: head}}, before, {tree: []}, commitResult(null), {object: {sha}},
+  const before = {...index, entries: [1, 2].map(issue => listing(issue, 1, 'sha256:' + 'c'.repeat(64), webp))};
+  const shared = {...index, entries: [1, 2].map(issue => listing(issue, 2, 'sha256:' + 'b'.repeat(64), icon))};
+  const update = mock([
+    {object: {sha: head}}, ...snapshot(splitIndex(before)), {tree: []}, commitResult(null), {object: {sha}},
   ]);
-  assert.deepEqual(await migrate.github.readIndex(), {sha: head, index: before});
-  migrate.github.media.set(icon, bytes);
-  await migrate.github.writeIndex(head, shared, message);
-  const changes = migrate.calls.at(-1).body.variables.input.fileChanges;
-  assert.deepEqual(changes.deletions, [{path: source}]);
+  assert.deepEqual(await update.github.readIndex(), {sha: head, index: before});
+  update.github.media.set(icon, bytes);
+  await update.github.writeIndex(head, shared, message);
+  const changes = update.calls.at(-1).body.variables.input.fileChanges;
+  assert.deepEqual(changes.deletions, [{path: webp}]);
   assert.deepEqual(changes.additions, [...splitIndex(shared), ...encodeDirectory(shared), [icon, bytes]].map(addition));
-  migrate.github.media.clear();
-  const cached = await migrate.github.readIndex();
+  update.github.media.clear();
+  const cached = await update.github.readIndex();
   assert.deepEqual(cached, {sha, index: shared});
-  assert.equal(await migrate.github.writeIndex(sha, cached.index, message, {updateTransport: false}), undefined);
-  assert.equal(migrate.calls.length, 5);
-  for (const entries of [shared.entries.slice(0, 1), []]) {
-    const {github, calls} = mock([{object: {sha: head}}, ...snapshot(splitIndex(shared)), {tree: []}, commitResult(null)]);
-    await github.readIndex();
-    await github.writeIndex(head, {...index, entries}, message);
-    const deleted = calls.at(-1).body.variables.input.fileChanges.deletions.map(file => file.path);
-    assert.deepEqual(deleted, entries.length ? ['entries/0-99/2.json'] : ['entries/0-99/1.json', 'entries/0-99/2.json', icon]);
+  assert.equal(await update.github.writeIndex(sha, cached.index, message, {updateTransport: false}), undefined);
+  assert.equal(update.calls.length, 6);
+  for (const [published, path] of [[before, webp], [shared, icon]]) {
+    for (const entries of [published.entries.slice(0, 1), []]) {
+      const {github, calls} = mock([...snapshot(splitIndex(published)), {tree: []}, commitResult(null)]);
+      await github.writeIndex(head, {...index, entries}, message);
+      const deleted = calls.at(-1).body.variables.input.fileChanges.deletions.map(file => file.path);
+      assert.deepEqual(deleted, entries.length ? ['entries/0-99/2.json'] : ['entries/0-99/1.json', 'entries/0-99/2.json', path]);
+    }
   }
-});
-
-test('migration replaces the legacy JSON, creates all records and publishes all chunks in one commit', async () => {
-  const {transportVersion, ...legacy} = catalog;
-  const {github, calls} = mock([
-    {object: {sha: head}}, legacy, {tree: [fileEntry(transportPath, Buffer.from('old format')), media]}, commitResult(null),
-  ]);
-  const state = await github.readIndex();
-  assert.deepEqual(state, {sha: head, index: legacy});
-  const next = {...state.index, transportVersion};
-  await github.writeIndex(state.sha, next, message);
-  assert.equal(calls.length, 4);
-  assert.equal(calls[3].pathname, '/graphql');
-  assert.equal(calls[3].body.variables.input.expectedHeadOid, head);
-  assert.deepEqual(calls[3].body.variables.input.fileChanges, {additions: [...splitIndex(next), ...directory].map(addition)});
 });
 
 test('initial publication commits JSON, root and every chunk together before creating the branch', async () => {
@@ -586,7 +580,7 @@ test('initial publication commits JSON, root and every chunk together before cre
     ['POST', '/repos/Owner/registry/git/refs', {ref: 'refs/heads/data', sha}],
   ]);
   const unsigned = mock([{sha: rootSha}, {sha: head}, {sha}, {object: {sha}}, {object: {sha}}]);
-  assert.deepEqual(await unsigned.github.writeIndex(null, index, message), {sha, verified: false});
+  assert.deepEqual(await unsigned.github.writeIndex(null, index, message, {updateTransport: false}), {sha, verified: false});
   assert.deepEqual(await unsigned.github.readIndex(), {sha, index});
   assert.equal(unsigned.calls.length, 5);
   const wrong = mock([blobs[0], {sha: blob}]);
@@ -635,10 +629,10 @@ test('transport sync writes only for a missing or changed blob at the observed h
 });
 
 test('sync restores a missing chunk folder and verifies all published chunks with two shallow tree reads', async () => {
-  const legacy = {tree: [fileEntry(transportPath, Buffer.from('old format')), media]};
-  const migration = mock([legacy, commitResult(null)]);
-  assert.equal((await migration.github.syncTransport(head, catalog)).sha, sha);
-  const {expectedHeadOid, fileChanges} = migration.calls[1].body.variables.input;
+  const damaged = {tree: [fileEntry(transportPath, Buffer.from('corrupt')), media]};
+  const repair = mock([damaged, commitResult(null)]);
+  assert.equal((await repair.github.syncTransport(head, catalog)).sha, sha);
+  const {expectedHeadOid, fileChanges} = repair.calls[1].body.variables.input;
   assert.equal(expectedHeadOid, head);
   assert.deepEqual(fileChanges, {additions: [...directory].map(addition)});
 

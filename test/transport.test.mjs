@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {hash} from 'node:crypto';
 import test from 'node:test';
 import {inflateSync} from 'node:zlib';
-import {encodeDirectory, encodeTransport, transportPath} from '../src/transport.mjs';
+import {encodeDirectory, transportPath} from '../src/transport.mjs';
 
 // Independently read the three BJSON types used on the wire, including byte lengths.
 function decode(bytes) {
@@ -78,7 +78,6 @@ test('an empty source index produces only a version 2 directory', () => {
   assert.equal(transportPath, 'index.bjson');
   const files = encodeDirectory(index);
   assert.deepEqual([...files.keys()], [transportPath]);
-  assert.deepEqual(files.get(transportPath), encodeTransport(index));
   assert.deepEqual(decode(files.get(transportPath)), [
     2, Date.parse(index.updatedAt), labels, [], [], [],
     ['', '', ''], ['', '', '', ''], ['', '', '', ''], [], [], '',
@@ -106,7 +105,6 @@ test('the eleventh project adds a single content-addressed chunk shared by pagin
   const source = {...index, entries: [...firstPage, project]};
   const files = encodeDirectory(source);
   const root = files.get(transportPath);
-  assert.deepEqual(root, encodeTransport(source));
   const [inline, chunks, searchHash] = decode(root).slice(9);
   assert.deepEqual(inline.map(row => row[0]), [11, 10, 9, 8, 7, 6, 5, 4, 3, 2]);
   const [, details] = files.values();

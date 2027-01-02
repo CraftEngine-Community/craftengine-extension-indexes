@@ -67,7 +67,7 @@ All keys are optional. The only additional keys are `discord` and `qq` at the to
 - `icon` must be square, 128–1024 px per side, up to 5 MiB.
 - `background` must be 700–2800 px wide and 200–800 px high, with a width-to-height ratio of 3:1 to 4:1 and a size up to 10 MiB. Keep the subject near the center for both wide and narrow crops.
 - The index converts new and replacement artwork directly to AVIF. Keep compliant source files in their existing format and resolution. If the issue reports that the encoded image exceeds 1 MiB per icon or 2 MiB per background, prepare a smaller copy.
-- Read published image paths from each listing's top-level `display`. The `sha256:` identifiers in `tracking` identify the original files.
+- Read published image paths from each listing's top-level `display`. The `sha256:` identifiers in `tracking` identify the original files. Unchanged originals keep their published URLs, including existing WebP paths.
 - Check actual image dimensions, byte size and format. Use PNG, JPEG or WebP with a matching extension. Use case-sensitive repository-relative paths with `/` separators and only ASCII letters, digits, dots, underscores and hyphens in each segment. No URLs, leading slash, empty segments, `.` or `..` segments.
 - `accent` takes a six-digit hex color in `#RRGGBB` format.
 
@@ -100,4 +100,4 @@ Once the author replies, apply confirmed details within scope and recheck the re
 - [Type registry](https://raw.githubusercontent.com/CraftEngine-Community/craftengine-extension-indexes/main/types.json)
 - [Third-party project form](https://github.com/CraftEngine-Community/craftengine-extension-indexes/issues/new?template=add-extension.yml)
 
-The Wiki’s v2 `index.bjson` includes basic data for all projects and full public details for the 10 newest. The Wiki loads the rest from `chunks/` as needed, grouped by ranges of 100 original issue numbers. Full-text search uses an aggregate file or reuses the only chunk. See [Index maintenance](https://github.com/CraftEngine-Community/craftengine-extension-indexes#index-maintenance) for scan retries, EdgeOne settings and the one-time v1 migration.
+The Wiki’s v2 `index.bjson` includes basic data for all projects and full public details for the 10 newest. The Wiki loads the rest from `chunks/` as needed, grouped by ranges of 100 original issue numbers. Full-text search uses an aggregate file or reuses the only chunk. See [Index maintenance](https://github.com/CraftEngine-Community/craftengine-extension-indexes#index-maintenance) for scan retries and Wiki publishing.

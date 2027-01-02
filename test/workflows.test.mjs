@@ -184,6 +184,20 @@ test('discovery opens Issues and publishes only approved projects with the confi
   assert.deepEqual(await propose(api, types, 'discover'), []);
 });
 
+test('sync creates an empty v2 directory once and rejects unsupported formats before writing', async () => {
+  const api = new Registry();
+  await syncTypes(api, types);
+  assert.equal(api.index.version, 1);
+  assert.equal(api.index.transportVersion, 2);
+  assert.deepEqual(api.index.entries, []);
+  await syncTypes(api, types);
+  assert.equal(api.commits.length, 1);
+  delete api.index.transportVersion;
+  await assert.rejects(syncTypes(api, types), /Invalid index.json/);
+  await assert.rejects(monitor(api, types), /Invalid index.json/);
+  assert.equal(api.commits.length, 1);
+});
+
 test('syncing type labels preserves approved entries and skips unchanged data', async () => {
   const api = new Registry();
   await api.merge(api.open(form()));
