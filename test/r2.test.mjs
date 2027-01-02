@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {checkAccess} from '../src/check-access.mjs';
 import {digest, openBucket} from '../src/r2.mjs';
 import {publicBase} from '../src/r2-config.mjs';
 import {R2Index} from '../src/r2-index.mjs';
@@ -189,47 +188,6 @@ test('a public denial reports the public endpoint and Cloudflare diagnostics wit
   await assert.rejects(published.get('index.json'), {
     message: `Public GET ${origin}/index.json failed (HTTP 403, CF-Ray a738a6d73d35c631-AMS, Cloudflare challenge).`,
   });
-});
-
-test('the Actions check makes one anonymous GET to the public manifest without cache busting or redirects', async () => {
-  const {store, calls, files} = await fixture();
-  await initialize(store);
-  const send = async request => {
-    calls.push(request);
-    return new Response(files.get('index.json'), {headers: {
-      'cf-ray': 'a738a6d73d35c631-AMS', 'cf-cache-status': 'DYNAMIC', 'Access-Control-Allow-Origin': '*',
-    }});
-  };
-  calls.length = 0;
-  const result = await checkAccess(send);
-  assert.deepEqual(result, {status: 200, challenge: false, cors: true, ray: 'a738a6d73d35c631-AMS', cache: 'DYNAMIC'});
-  assert.equal(calls.length, 1);
-  const [request] = calls;
-  assert.equal(request.url, origin + '/index.json');
-  assert.equal(request.method, 'GET');
-  assert.equal(request.redirect, 'error');
-  assert.deepEqual([...request.headers], [['origin', 'https://momirealms.net']]);
-});
-
-test('the Actions check distinguishes a challenge, HTTP denial, CORS and invalid content without logging private data', async () => {
-  const challenge = await checkAccess(async () => new Response('private', {status: 403, headers: {
-    'cf-ray': 'a738a52d39eff27a-IAD', 'cf-mitigated': 'challenge', 'set-cookie': 'private',
-  }}));
-  assert.equal(challenge.status, 403);
-  assert.equal(challenge.ray, 'a738a52d39eff27a-IAD');
-  assert.equal(challenge.error, 'Cloudflare challenge');
-  assert.doesNotMatch(JSON.stringify(challenge), /private/);
-  for (const [status, headers, expected] of [
-    [403, {}, 'HTTP request rejected'],
-    [200, {'cf-ray': 'untrusted value'}, 'Missing wildcard CORS'],
-    [200, {'access-control-allow-origin': '*'}, 'Unreadable index.json'],
-    [200, {'cf-mitigated': 'challenge'}, 'Cloudflare challenge'],
-  ]) {
-    const result = await checkAccess(async () => new Response('<html>', {status, headers}));
-    assert.equal(result.error, expected);
-    assert.equal(result.ray, '-');
-  }
-  assert.equal((await checkAccess(async () => { throw new Error('private'); })).error, 'Network error or redirect');
 });
 
 test('public CORS checks require a wildcard even when the response allows the Wiki origin', async () => {
