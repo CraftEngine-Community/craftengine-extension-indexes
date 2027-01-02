@@ -7,6 +7,7 @@ on:
       - types.json
       - blocklist.json
       - src/transport.mjs
+      - src/storage.mjs
       - src/github.mjs
       - src/workflows.mjs
       - .github/workflows/index.yml

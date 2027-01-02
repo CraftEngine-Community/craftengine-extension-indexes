@@ -1,18 +1,13 @@
-name: Optimize existing extension images
+name: Migrate extension directory and images
 
 on:
   workflow_dispatch:
-    inputs:
-      dry_run:
-        description: 'Report savings without publishing images or refreshing the cache'
-        type: boolean
-        default: false
 
 permissions:
   contents: write
 
 jobs:
-  optimize:
+  migrate:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -31,18 +26,18 @@ jobs:
           node-version: 24
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - id: publish
-        run: node src/cli.mjs optimize-media ${{ inputs.dry_run && '--dry-run' || '' }}
+        run: node src/cli.mjs migrate-directory
         env:
           GITHUB_TOKEN: ${{ github.token }}
 
   refresh:
-    needs: optimize
-    if: ${{ needs.optimize.outputs.published_sha != '' }}
+    needs: migrate
+    if: ${{ needs.migrate.outputs.published_sha != '' }}
     permissions:
       contents: read
     uses: ./.github/workflows/edgeone.yml
     with:
-      published_sha: ${{ needs.optimize.outputs.published_sha }}
+      published_sha: ${{ needs.migrate.outputs.published_sha }}
     secrets:
       EDGEONE_ZONE_ID: ${{ secrets.EDGEONE_ZONE_ID }}
       TENCENT_SECRET_ID: ${{ secrets.TENCENT_SECRET_ID }}

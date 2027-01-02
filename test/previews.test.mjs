@@ -7,7 +7,7 @@ import {imagePath, readDisplay} from '../src/display.mjs';
 import {withSource} from '../src/patch.mjs';
 import {approvedEntry, previewPath, publishedEntries, referencedMedia} from '../src/previews.mjs';
 import {encodeTransport} from '../src/transport.mjs';
-import {optimizeMedia, syncTypes} from '../src/workflows.mjs';
+import {migrateDirectory, syncTypes} from '../src/workflows.mjs';
 
 function sample(width, height, frames = 1) {
   const pixels = Buffer.alloc(width * height * frames * 4);
@@ -113,7 +113,7 @@ function oldListing(bytes) {
 
 function backfill(bytes) {
   return {
-    index: oldListing(bytes), media: new Map(), commits: [], reads: 0,
+    index: oldListing(bytes), media: new Map(), commits: [], reads: 0, syncs: 0,
     async readIndex() { return {sha: 'current', index: this.index}; },
     async repository() { return {full_name: 'Owner/Project', owner: {id: 42}}; },
     async display(repo, options) {
@@ -128,11 +128,17 @@ function backfill(bytes) {
       this.index = updated;
       return {sha: 'updated', verified: true};
     },
+    async syncTransport(sha, index) {
+      assert.equal(sha, 'current');
+      assert.equal(index, this.index);
+      this.syncs++;
+    },
   };
 }
 
 test('only manual migration replaces an existing WebP even for one byte saved', async t => {
-  t.mock.method(console, 'log', () => {});
+  const output = t.mock.method(console, 'log', () => {});
+  t.mock.method(console, 'warn', () => {});
   const bytes = await sharp({create: {width: 128, height: 128, channels: 3, background: 'pink'}})
     .withXmp('<x>' + 'A'.repeat(240) + '</x>').webp({lossless: true}).toBuffer();
   const api = backfill(bytes);
@@ -140,10 +146,13 @@ test('only manual migration replaces an existing WebP even for one byte saved', 
   await syncTypes(api, {...old.types, pack: {en: 'Pack', 'zh-Hans': '包'}});
   assert.deepEqual(api.index.entries, old.entries);
   assert.equal(api.reads, 0);
-  await optimizeMedia(api, true);
-  assert.deepEqual(api.commits, [true]);
-  assert.deepEqual(api.index.entries, old.entries);
-  await optimizeMedia(api, false);
+  await migrateDirectory(api, true);
+  assert.deepEqual(api.commits, []);
+  assert.equal(api.syncs, 0);
+  assert.equal(api.index, old);
+  assert.ok(output.mock.calls.some(({arguments: [line]}) => /^media\/[a-f0-9]{64}\.avif \(\d+ bytes\)$/.test(line)));
+  await migrateDirectory(api);
+  assert.equal(api.index.transportVersion, 2);
   const [entry] = api.index.entries;
   assert.equal(entry.revision, old.entries[0].revision);
   assert.equal(approvedEntry(entry).display.icon, rawId(bytes));
@@ -153,9 +162,10 @@ test('only manual migration replaces an existing WebP even for one byte saved', 
   assert.ok(bytes.length > encoded.length && bytes.length - encoded.length < bytes.length / 10);
   assert.deepEqual([...referencedMedia(api.index).keys()], [path]);
   assert.notDeepEqual(encodeTransport(api.index), encodeTransport({...api.index, entries: old.entries}));
-  await optimizeMedia(api, false);
+  await migrateDirectory(api);
   assert.equal(api.reads, 2);
-  assert.deepEqual(api.commits, [true, true]);
+  assert.equal(api.syncs, 1);
+  assert.deepEqual(api.commits, [true]);
 });
 
 test('small historical WebPs keep their URL and get a source digest, new uploads always use AVIF', async () => {
@@ -166,8 +176,10 @@ test('small historical WebPs keep their URL and get a source digest, new uploads
   const oldDisplay = old.entries[0].display;
   const waiting = await readDisplay(manifest, async () => bytes, {previous: oldDisplay});
   assert.deepEqual(waiting.display, oldDisplay);
-  await optimizeMedia(api, false);
-  assert.deepEqual(api.commits, [false]);
+  await migrateDirectory(api);
+  assert.deepEqual(api.commits, [true]);
+  assert.equal(api.index.transportVersion, 2);
+  assert.equal(api.index.updatedAt, old.updatedAt);
   assert.deepEqual(encodeTransport(api.index), encodeTransport(old));
   const approved = approvedEntry(api.index.entries[0]);
   assert.equal(approved.display.icon, rawId(bytes));
@@ -176,22 +188,33 @@ test('small historical WebPs keep their URL and get a source digest, new uploads
   assert.match(path, /\.avif$/);
   assert.ok(fresh.media.get(path).length > bytes.length);
   assert.deepEqual(publishedEntries([approved], api.index, new Map()), api.index.entries);
-  await optimizeMedia(api, false);
+  await migrateDirectory(api);
   assert.equal(api.reads, 1);
+  assert.equal(api.syncs, 1);
+  assert.deepEqual(api.commits, [true]);
+
+  // A later verification that only adds a source hash must not trigger a cache refresh.
+  const migrated = backfill(bytes);
+  migrated.index.transportVersion = 2;
+  await migrateDirectory(migrated);
+  assert.deepEqual(migrated.commits, [false]);
+  assert.deepEqual(migrated.index, api.index);
 });
 
 test('unavailable, transferred or changed sources cannot bypass review during migration', async t => {
   t.mock.method(console, 'warn', () => {});
   const bytes = await sample(256, 256);
   const changed = await sample(128, 128);
-  const api = backfill(bytes);
-  const old = api.index;
-  for (const display of [
-    async () => undefined,
-    async () => { throw new Error('Unavailable repository'); },
-    async (repo, options) => (await readDisplay(manifest, async () => changed, options)).display,
-  ]) await optimizeMedia({...api, display}, false);
-  await optimizeMedia({...api, repository: async () => ({full_name: 'Other/Project', owner: {id: 99}})}, false);
-  assert.deepEqual(api.commits, []);
-  assert.equal(api.index, old);
+  for (const override of [
+    {display: async () => undefined},
+    {display: async () => { throw new Error('Unavailable repository'); }},
+    {display: async (repo, options) => (await readDisplay(manifest, async () => changed, options)).display},
+    {repository: async () => ({full_name: 'Other/Project', owner: {id: 99}})},
+  ]) {
+    const api = {...backfill(bytes), ...override};
+    const old = structuredClone(api.index);
+    await migrateDirectory(api);
+    assert.deepEqual(api.commits, [true]);
+    assert.deepEqual(api.index, {...old, transportVersion: 2});
+  }
 });

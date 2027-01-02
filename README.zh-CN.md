@@ -154,7 +154,7 @@ https://qun.qq.com/universal-share/share
 - [修改](https://github.com/CraftEngine-Community/craftengine-extension-indexes/issues/new?template=edit-extension.yml)时保留原有的 `Platform`，GitHub 仓库保留已收录的 `Source`，第三方网站可填写新的 HTTPS 项目链接
 - 核对整张表，保留需要的译文和链接，清空 `Types` 会移除全部类型，清空手填译文或社群信息后可能再次显示仓库值
 - [删除](https://github.com/CraftEngine-Community/craftengine-extension-indexes/issues/new?template=remove-extension.yml)时在 `Source` 原样填写当前完整网址，`Reason` 填 1–1000 字的纯文本理由，仅移除索引条目
-- 直接填表时，在[已发布的索引](https://raw.githubusercontent.com/CraftEngine-Community/craftengine-extension-indexes/data/index.json)找到项目，用 `issue@revision` 填写 `Entry`，如 `42@1`
+- 直接填表时，在[项目清单](https://raw.githubusercontent.com/CraftEngine-Community/craftengine-extension-indexes/data/index.json)的 `projects` 中按名称和署名找到项目，把对应的键 `issue@revision` 复制到 `Entry`，如 `51@2`
 
 </details>
 
@@ -203,7 +203,13 @@ https://qun.qq.com/universal-share/share
 
 1. 设置默认分支 `main`，启用 Issues 和 Actions，允许 `GITHUB_TOKEN` 使用工作流声明的 `contents` 和 `issues` 权限
 2. 首次推送或手动运行 [Sync index configuration](https://github.com/CraftEngine-Community/craftengine-extension-indexes/actions/workflows/index.yml) 创建标签和 `data` 分支，限制直接推送并保留工作流写入权限
-3. [每日扫描](https://github.com/CraftEngine-Community/craftengine-extension-indexes/actions/workflows/discover.yml)在 UTC 20:17 运行，也可手动启动，本地使用 Node.js 22+，依次执行 `npm ci` 和 `npm run preview` 可预览候选项目
+3. [扫描工作流](https://github.com/CraftEngine-Community/craftengine-extension-indexes/actions/workflows/discover.yml)每天在 UTC 20:17 运行，也可手动启动。本地使用 Node.js 22+，依次执行 `npm ci` 和 `npm run preview` 可预览候选项目
+
+**批量扫描**　工作流每批处理最多 50 项，按仓库 ID 复用同轮搜索结果。单次搜索超过 1,000 项时，按创建时间划分区间并核对总数。公开仓库的展示配置和图片优先从 GitHub Raw 读取，已有配置的文件返回 404 时用 Contents API 复核。每个新项目仍单独创建一个审核 Issue。
+
+**限流与续扫**　GitHub 限流或扫描达到 10 分钟的时间预算时，工作流将未完成的批次和重试时间存入 Actions 缓存。限流时优先遵守 GitHub 指定的等待时间，未指定时从 1 分钟开始逐次翻倍，最长 60 分钟。冷却期内手动启动也会跳过。
+
+每小时第 2 和第 32 分钟只检查到期的续扫任务。每日或手动运行时也会优先续扫。缓存被淘汰后，下一次每日或手动扫描会重新建立完整队列。
 
 | 操作 | 规则 |
 | --- | --- |
@@ -213,14 +219,30 @@ https://qun.qq.com/universal-share/share
 | [类型注册](types.json) | 参考已有的 `"plugin": {"en":"Plugin","zh-Hans":"插件"}` 添加新类型，两种显示名各 1–80 字符，ID 只用小写字母、数字和短横线，最长 50 位，不能以短横线开头或使用 `craftengine-extension` |
 | Issue 标签 | `automated` 自动发起，`manual` 手动发起，`duplicate` 引导至原帖，`superseded` 表示旧复审已过期 |
 
-`data` 分支的 `index.json` 中，`tracking.source` 保存上次确认的仓库数据，`tracking.ownerId` 记录所有者账号 ID
+</details>
 
-`tracking.patch` 用 JSON Merge Patch 记录人工修改，`null` 删除字段，数组整组替换
+<details>
+<summary>审核记录、Wiki 发布与 v2 迁移</summary>
 
-Wiki 只读取合成后的 `index.bjson` 和 `media/` 图片，更新无需重建 Wiki
+**审核记录**　`data` 分支的 `index.json` 是轻量清单。`projects` 用 `issue@revision` 对应项目名称和可选署名，例如 `"51@2": "纸灯笼 · 星光工坊"`。`removed` 只列出已移除项目的原始 Issue 编号。
 
-**历史图片** — 先让 EdgeOne 的访问限制和回源重写规则同时匹配 `.webp` 和 `.avif`，并部署新版 Wiki。然后从 `main` 手动运行 [Optimize existing extension images](https://github.com/CraftEngine-Community/craftengine-extension-indexes/actions/workflows/optimize-media.yml)。勾选 `dry_run` 可仅测算压缩效果。工作流从作者仓库重新读取原图，核对之前审核通过的 WebP 哈希。原图已更换或无法核验时跳过。仅在这次迁移中，若 AVIF 没有更小，则保留现有 WebP。
+完整记录按原始 Issue 编号分目录存放，每个目录覆盖 100 个编号。例如，项目 #51 的记录在 `entries/0-99/51.json`，已移除项目 #8 的记录在 `removed/0-99/8.json`。
 
-两个索引都用项目外层的 `display` 指向实际图片，文件名取自发布文件的 SHA-256。`tracking` 下的 `sha256:` 标识取自作者的原始文件，原图未变化时复用已发布的图片。索引更新和图片替换在一次提交内完成，只有最后一个项目停止引用旧图时才从 `media/` 移除旧文件。需要还原时可以从 Git 历史中取回。
+- 项目记录中的 `tracking.source` 和 `tracking.ownerId` 保存上次确认的仓库数据和所有者账号 ID。`tracking.patch` 用 JSON Merge Patch 记录人工修改，`null` 删除字段，数组整组替换。
+- 项目外层的 `display` 指向 `media/` 中的发布图片，文件名取自发布文件的 SHA-256。`tracking` 下的 `sha256:` 标识对应作者的原图。原图未变时复用发布图片，旧图在最后一个引用消失后才会移除，可从 Git 历史恢复。
+
+**Wiki 静态索引**　发布和 **Sync index configuration** 会自动生成 Wiki 所需文件，所有变更在一次提交中生效。日常更新无需重建 Wiki。
+
+- 唯一入口 `index.bjson`（v2）包含全部项目的名称、作者、类型、来源平台、原始 Issue 编号和修订号，以及已有的中英文名称和署名。最新 10 个项目还包含完整公开信息。
+- 其余项目按原始 Issue 编号每 100 个编号分一块。Wiki 在本地对全部项目筛选和排序，按需加载当前页的分块。点开卡片无需再取详情。
+- 聚焦搜索框或打开带搜索词的链接时，Wiki 可一次取回剩余项目的公开详情，在本地搜索中英文描述、名称、作者和项目链接。当前页缺少的分块超过 4 个时也复用这个文件。若只剩一块，搜索和翻页使用同一文件。图片仍按可见范围加载。
+- 分块和搜索文件均使用 `chunks/<sha256>.bjson`，其中 `<sha256>` 是文件内容的 SHA-256 值，用 64 个小写十六进制字符表示。
+
+**从 v1 迁移**　新版工作流遇到旧索引会跳过自动同步，并阻止发布，直到手动迁移完成。v1 和 v2 不兼容，请协调两个仓库的上线时间。
+
+1. 先配置 EdgeOne。访问限制和回源重写规则都要匹配 `^/chunks/([0-9a-f]{64}[.]bjson)$`，回源到 `data` 分支的同名路径，图片同时支持 `.webp` 和 `.avif`。分块沿用 `media/` 的 CORS 和长期缓存设置。`/index.bjson` 保留短缓存，更新后只刷新这个地址。
+2. 如需预演，仅在本地执行 `node src/cli.mjs migrate-directory --dry-run`，查看预计生成的文件及大小。
+3. 在 `main` 手动运行一次 [Migrate extension directory and images](https://github.com/CraftEngine-Community/craftengine-extension-indexes/actions/workflows/optimize-media.yml)。工作流没有输入参数，启动后直接将目录、Wiki 分块和图片一起发布。仅当能核验作者原图且转码后的 AVIF 更小时才会替换旧 WebP。
+4. 随即部署配套的 Wiki，确认入口、分块和图片可访问。已打开旧版 Wiki 的用户需刷新标签页。确认迁移成功后可移除这项一次性工作流。
 
 </details>

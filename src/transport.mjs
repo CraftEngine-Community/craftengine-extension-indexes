@@ -1,6 +1,10 @@
+import {hash} from 'node:crypto';
 import {deflateSync} from 'node:zlib';
 
 export const transportPath = 'index.bjson';
+export const transportVersion = 2;
+const inlineCount = 10;
+const chunkSize = 100;
 
 // BJSON 0.4 uses little-endian numbers and byte lengths for strings and arrays.
 function sized(tag, value) {
@@ -25,36 +29,74 @@ function encode(value) {
   return Buffer.concat([sized(32, size), ...parts]);
 }
 
-export function encodeTransport({version, updatedAt, types, entries}) {
-  const labels = Object.entries(types).map(([id, names]) => [id, names.en, names['zh-Hans']]);
+function compress(value) {
+  return deflateSync(encode(value), {level: 9});
+}
+
+// Check individual values before joining columns with the unit separator.
+function text(value) {
+  if (value == null) return '';
+  if (typeof value !== 'string' || !value.isWellFormed() || /\p{Cc}/u.test(value)) {
+    throw new Error('Invalid text in the extension directory');
+  }
+  return value;
+}
+
+function qq(value) {
+  return Number.isSafeInteger(value) ? String(value) : text(value);
+}
+
+function detailRow(entry) {
+  const {issue, revision, url, description, discord, display, translations} = entry;
+  return [
+    issue, revision, text(url), text(description), text(discord), qq(entry.qq),
+    text(display?.icon), text(display?.background), text(display?.accent), text(display?.discord), qq(display?.qq),
+    text(display?.description?.en), text(display?.description?.['zh-Hans']),
+    text(translations?.description?.en), text(translations?.description?.['zh-Hans']),
+  ];
+}
+
+export function encodeDirectory({version, updatedAt, types, entries}) {
+  if (version !== 1) throw new Error('Invalid index.json version');
+  const labels = Object.entries(types).map(([id, names]) => [text(id), text(names.en), text(names['zh-Hans'])]);
   const ids = new Map(labels.map(([id], position) => [id, position]));
 
-  // Validated text excludes control characters, so the unit separator needs no escaping.
   function column(read) {
-    const values = entries.map(entry => read(entry) ?? '');
-    if (values.some(value => typeof value !== 'string' || /[\x00\x1f]/.test(value))) {
-      throw new Error('Invalid text in the extension directory');
-    }
+    const values = entries.map(entry => text(read(entry)));
     return values.some(Boolean) ? values.join('\x1f') : '';
   }
-  function columns(fields, source) {
-    return fields.map(field => column(entry => {
-      const value = (source ? entry[source] : entry)?.[field];
-      return field === 'qq' && Number.isSafeInteger(value) ? String(value) : value;
-    }));
-  }
-  function translations(source) {
-    return ['name', 'author', 'description'].flatMap(field =>
+  function names(source) {
+    return ['name', 'author'].flatMap(field =>
       ['en', 'zh-Hans'].map(locale => column(entry => entry[source]?.[field]?.[locale])));
   }
+
+  const files = [];
+  function addChunk(rows) {
+    const bytes = compress([transportVersion, rows]);
+    const digest = hash('sha256', bytes);
+    files.push([`chunks/${digest}.bjson`, bytes]);
+    return digest;
+  }
+
+  // Keep columns in source order. Fixed issue ranges keep unaffected chunks reusable
+  // when a listing is added or removed, even if its position in the directory changes.
+  const remaining = entries.toSorted((a, b) => a.issue - b.issue).map(detailRow);
+  const inlineRows = remaining.splice(-inlineCount).reverse();
+  const groups = Map.groupBy(remaining, ([issue]) => Math.floor(issue / chunkSize));
+  const chunks = Array.from(groups.values(), rows => [addChunk(rows), rows.map(([issue]) => issue)]);
+  // Search can render every result from the same detail rows. A single chunk already covers them all.
+  const searchHash = chunks.length > 1 ? addChunk(remaining) : chunks[0]?.[0] ?? '';
   const directory = [
-    version, Date.parse(updatedAt), labels,
+    transportVersion, Date.parse(updatedAt), labels,
     entries.map(entry => entry.issue),
     entries.map(entry => entry.revision),
     entries.map(entry => entry.types.map(type => ids.get(type))),
-    columns(['source', 'url', 'name', 'author', 'description', 'discord', 'qq']),
-    columns(['icon', 'background', 'accent', 'discord', 'qq'], 'display'),
-    translations('display'), translations('translations'),
+    ['source', 'name', 'author'].map(field => column(entry => entry[field])),
+    names('display'), names('translations'), inlineRows, chunks, searchHash,
   ];
-  return deflateSync(encode(directory), {level: 9});
+  return new Map([[transportPath, compress(directory)], ...files]);
+}
+
+export function encodeTransport(index) {
+  return encodeDirectory(index).get(transportPath);
 }

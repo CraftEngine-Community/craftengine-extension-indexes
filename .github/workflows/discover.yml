@@ -3,6 +3,7 @@ name: Discover extensions and check for updates
 on:
   schedule:
     - cron: '17 20 * * *'
+    - cron: '2,32 * * * *'
   workflow_dispatch:
 
 permissions:
@@ -14,28 +15,51 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      FULL_SCAN: ${{ github.event_name == 'workflow_dispatch' || github.event.schedule == '17 20 * * *' }}
     outputs:
       published_sha: ${{ steps.publish.outputs.published_sha }}
     concurrency:
       group: extension-index
       queue: max
     steps:
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/extension-scan.json
+          key: extension-scan-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: extension-scan-v1-
+      - name: Check for work before checkout
+        id: scan
+        run: |
+          file="$RUNNER_TEMP/extension-scan.json"
+          if [[ -f "$file" && ! -L "$file" && -s "$file" ]]; then
+            if jq -e '(.retryAt | numbers) > (now * 1000)' "$file" >/dev/null; then exit 0; fi
+          elif [[ "$FULL_SCAN" != true ]]; then
+            exit 0
+          fi
+          echo "started=$(date +%s)" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.scan.outputs.started != ''
         with:
           ref: main
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.scan.outputs.started != ''
         with:
           node-version: 24
       - run: npm ci --ignore-scripts --no-audit --no-fund
-      - run: node src/cli.mjs discover
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
+        if: steps.scan.outputs.started != ''
       - id: publish
-        run: node src/cli.mjs monitor
-        if: '!cancelled()'
+        run: node src/scan-cli.mjs
+        if: steps.scan.outputs.started != ''
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          SCAN_STARTED_AT: ${{ steps.scan.outputs.started }}
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ !cancelled() && steps.publish.outputs.save_checkpoint == 'true' }}
+        with:
+          path: ${{ runner.temp }}/extension-scan.json
+          key: extension-scan-v1-${{ github.run_id }}-${{ github.run_attempt }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() && env.EXTENSION_MEDIA_STAGED == 'true' }}
         with:

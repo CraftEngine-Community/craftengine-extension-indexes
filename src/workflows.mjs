@@ -3,7 +3,8 @@ import {isDeepStrictEqual} from 'node:util';
 import {blockedEntry, blockedRepo, blockedSubmission} from './blocklist.mjs';
 import {checkEntry, checkIndex, discoveredEntry, identityKeys, manualSubmission, removalRecord, removedProject, topic} from './catalog.mjs';
 import {checkDisplay} from './display.mjs';
-import {approvedEntry, legacyPath, previewPath, publishedEntries} from './previews.mjs';
+import {RateLimitError} from './github.mjs';
+import {approvedEntry, legacyPath, previewPath, publishedEntries, referencedMedia} from './previews.mjs';
 import {withSource} from './patch.mjs';
 import {confirmedEntry, currentDraft, mergeDraft} from './drafts.mjs';
 import {closeDuplicate, sameEdit} from './duplicates.mjs';
@@ -14,32 +15,51 @@ import {
 } from './requests.mjs';
 import {stageReviewMedia} from './review-media.mjs';
 import {changeKey, changesFor, confirmSource, observe, observeDisplay, reviewConflicts} from './tracking.mjs';
+import {encodeDirectory, transportVersion} from './transport.mjs';
+import {joinIndex, splitIndex} from './storage.mjs';
 
 const declined = 'rejected';
 const unavailable = error => error.status === 404 || error.status === 410;
+const migrationHint = 'Run "Migrate extension directory and images" manually on main before publishing.';
+
+function needsMigration(index) {
+  return index && index.transportVersion !== transportVersion;
+}
+
+function skipAutomaticSync(index) {
+  if (!needsMigration(index)) return false;
+  annotate('warning', 'Skipping automatic sync. ' + migrationHint);
+  return true;
+}
 
 async function load(api) {
   const {sha, index} = await api.readIndex();
   if (index) checkIndex(index);
+  if (index?.transportVersion !== undefined && index.transportVersion !== transportVersion) {
+    throw new Error('Unsupported transportVersion in data:index.json');
+  }
   return {sha, index, entries: index?.entries.map(approvedEntry) ?? [], removed: index?.removed ?? []};
 }
 
-async function publish(api, {sha, index, entries, removed}, types, message) {
+async function publish(api, {sha, index, entries, removed}, types, message, onPublished) {
+  if (needsMigration(index)) throw new Error(migrationHint);
   // Updating a repository baseline alone doesn't advance the public listing revision.
   const updateTransport = !index || !isDeepStrictEqual(index.types, types) || entries.length !== index.entries.length ||
     entries.some(({issue, revision}, i) => issue !== index.entries[i].issue || revision !== index.entries[i].revision);
   const updatedAt = updateTransport ? new Date().toISOString() : index.updatedAt;
-  const next = {...index, version: 1, updatedAt, types, entries: publishedEntries(entries, index, api.media)};
+  const next = {...index, version: 1, transportVersion, updatedAt, types, entries: publishedEntries(entries, index, api.media)};
   if (removed.length || index?.removed) next.removed = removed;
   checkIndex(next);
   const commit = await api.writeIndex(sha, next, message, {updateTransport});
-  return reportPublication(commit, entries, updateTransport);
+  return reportPublication(commit, entries, updateTransport, onPublished);
 }
 
-function reportPublication(commit, entries, updateTransport = true) {
+function reportPublication(commit, entries, updateTransport = true, onPublished) {
+  if (!commit) return;
   console.log(`Published ${entries.length} extensions at ${commit.sha}`);
   if (!commit.verified) console.warn('GitHub did not report a verified signature for this commit.');
-  if (updateTransport && process.env.GITHUB_OUTPUT && /^[0-9a-f]{40}$/.test(commit.sha)) {
+  if (updateTransport && onPublished) onPublished(commit.sha);
+  else if (updateTransport && process.env.GITHUB_OUTPUT && /^[0-9a-f]{40}$/.test(commit.sha)) {
     try {
       appendFileSync(process.env.GITHUB_OUTPUT, `published_sha=${commit.sha}\n`);
     } catch {
@@ -49,23 +69,36 @@ function reportPublication(commit, entries, updateTransport = true) {
   return commit.sha;
 }
 
+async function syncDirectory(api, {sha, index, entries}) {
+  const commit = await api.syncTransport(sha, index);
+  if (commit) return reportPublication(commit, entries);
+  console.log('The extension directory is unchanged. Skipping publication and cache refresh.');
+}
+
 export async function syncTypes(api, types) {
   const state = await load(api);
+  if (skipAutomaticSync(state.index)) return;
   if (!isDeepStrictEqual(state.index?.types, types)) return publish(api, state, types, 'Sync extension types');
-  const commit = await api.syncTransport(state.sha, state.index);
-  if (commit) return reportPublication(commit, state.entries);
-  console.log('index.bjson is unchanged. Skipping publication and cache refresh.');
+  return syncDirectory(api, state);
+}
+
+function previewMigration(next, images) {
+  const files = encodeDirectory(next);
+  console.log(`Dry run for ${next.entries.length} listings. Expected directory and new images, no files written.`);
+  for (const [path, text] of splitIndex(next)) console.log(`${path} (${Buffer.byteLength(text)} bytes)`);
+  for (const [path, bytes] of [...files, ...images]) console.log(`${path} (${bytes.length} bytes)`);
 }
 
 // Migrate only verified sources. Each project must still belong to the approved
 // owner and reproduce its approved fingerprint, even when images are shared.
-export async function optimizeMedia(api, dryRun) {
-  const {sha, index, entries} = await load(api);
-  if (!index) return;
+export async function migrateDirectory(api, dryRun = false) {
+  const state = await load(api);
+  const {sha, index, entries} = state;
+  if (!index) throw new Error('No data:index.json to migrate. Initialize the directory with Sync index configuration.');
+  if (/^[0-9a-f]{40}$/.test(sha)) console.log(`Original data branch commit: ${sha}`);
   const published = [...index.entries];
-  const checked = new Set();
-  const replaced = new Set();
-  let before = 0, after = 0;
+  const checked = new Map();
+  const replacements = new Map();
   for (const [i, entry] of entries.entries()) {
     const fields = ['icon', 'background'].filter(field => legacyPath.test(entry.display?.[field]));
     if (!fields.length || blockedEntry(entry)) continue;
@@ -75,7 +108,8 @@ export async function optimizeMedia(api, dryRun) {
       const repo = await api.repository(entry);
       if (blockedRepo(repo) || repo.owner.id !== entry.tracking.ownerId) continue;
       display = await api.display(repo, {previous: entry.display, migration});
-    } catch {
+    } catch (error) {
+      if (error instanceof RateLimitError) throw error;
       annotate('warning', `Could not read source for #${entry.issue}. Keeping published images.`);
       continue;
     }
@@ -98,25 +132,40 @@ export async function optimizeMedia(api, dryRun) {
       if (bytes.length < size) {
         delivered[field] = path;
         api.media.set(path, bytes);
-        replaced.add(old);
+        replacements.set(path, bytes);
       }
-      if (!checked.has(old)) {
-        before += size;
-        after += Math.min(bytes.length, size);
-        checked.add(old);
-      }
+      checked.set(old, size);
     }
     if (!migration.size) continue;
     const updated = withSource({...entry, display: reviewed}, entry.tracking.ownerId, source);
     published[i] = {...updated, display: delivered};
   }
-  console.log(`Checked ${checked.size} images, ${replaced.size} smaller AVIFs. ${before} bytes to ${after} bytes.`);
-  if (!checked.size || dryRun) return;
-  const updateTransport = replaced.size > 0;
-  const next = {...index, entries: published};
-  if (updateTransport) next.updatedAt = new Date().toISOString();
+  const updateTransport = needsMigration(index) || replacements.size > 0;
+  const next = {...index, transportVersion, entries: published};
+  if (replacements.size) next.updatedAt = new Date().toISOString();
   checkIndex(next);
-  const commit = await api.writeIndex(sha, next, 'Optimize extension images from verified sources', {updateTransport});
+
+  // Verify the same records a fresh checkout would read before publishing anything.
+  const files = splitIndex(next);
+  const restored = await joinIndex(JSON.parse(files.get('index.json')), paths =>
+    new Map(paths.map(path => [path, files.get(path)])));
+  if (!isDeepStrictEqual(restored, next)) throw new Error('Directory migration did not round-trip');
+
+  // Shared files contribute to the size only once. An unverifiable listing can
+  // keep an old WebP live even when another listing replaces the same image.
+  const retained = referencedMedia(next);
+  let before = 0, after = 0;
+  for (const [path, size] of checked) {
+    before += size;
+    if (retained.has(path)) after += size;
+  }
+  const previous = referencedMedia(index);
+  const added = new Map([...replacements].filter(([path]) => !previous.has(path)));
+  for (const bytes of added.values()) after += bytes.length;
+  console.log(`Checked ${checked.size} images, ${added.size} new AVIFs. ${before} bytes to ${after} bytes.`);
+  if (dryRun) return previewMigration(next, added);
+  if (!updateTransport && !checked.size) return syncDirectory(api, state);
+  const commit = await api.writeIndex(sha, next, 'Migrate extension directory and images', {updateTransport});
   return reportPublication(commit, published, updateTransport);
 }
 
@@ -127,6 +176,7 @@ async function attachDisplay(api, repo, entry, previous) {
     if (display) entry.display = display;
     return true;
   } catch (error) {
+    if (error instanceof RateLimitError) throw error;
     console.warn(`Could not verify display settings for ${repo.full_name}: ${error.message}`);
     return false;
   }
@@ -152,24 +202,7 @@ function reviewWarnings(api, repo, warnings) {
   if (Object.keys(all).length) return all;
 }
 
-export async function propose(api, types, mode, input = {}, dryRun = false) {
-  const automatic = mode === 'discover';
-  const candidates = [];
-  if (automatic) {
-    for (const repo of await api.searchTopic(topic)) {
-      if (blockedRepo(repo)) continue;
-      const warnings = {};
-      candidates.push({repo, entry: discoveredEntry(repo, types, warnings), warnings});
-    }
-  } else {
-    try {
-      candidates.push(manualSubmission(mode, input, types));
-    } catch (error) {
-      annotate('error', `Not submitted for review. ${error.message}`);
-      throw error;
-    }
-  }
-  if (!candidates.length || (!automatic && await blockedSubmission(api, candidates[0].entry))) return [];
+async function proposalHistory(api, types, automatic) {
   const {entries, removed} = await load(api);
   const known = new Set(entries.flatMap(identityKeys));
   const discussions = new Map();
@@ -192,6 +225,28 @@ export async function propose(api, types, mode, input = {}, dryRun = false) {
       }
     }
   }
+  return {known, discussions, removed};
+}
+
+export async function propose(api, types, mode, input = {}, dryRun = false, repositories, context = {}) {
+  const automatic = mode === 'discover';
+  const candidates = [];
+  if (automatic) {
+    for (const repo of repositories ?? await api.searchTopic(topic)) {
+      if (blockedRepo(repo)) continue;
+      const warnings = {};
+      candidates.push({repo, entry: discoveredEntry(repo, types, warnings), warnings});
+    }
+  } else {
+    try {
+      candidates.push(manualSubmission(mode, input, types));
+    } catch (error) {
+      annotate('error', `Not submitted for review. ${error.message}`);
+      throw error;
+    }
+  }
+  if (!candidates.length || (!automatic && await blockedSubmission(api, candidates[0].entry))) return [];
+  const {known, discussions, removed} = context.proposals ??= await proposalHistory(api, types, automatic);
 
   const proposed = [];
   for (const {entry, repo, warnings: inputWarnings} of candidates) {
@@ -263,8 +318,20 @@ async function closeSuperseded(api, issue, replacement) {
   await close(api, issue.number, 'not_planned');
 }
 
-export async function monitor(api, types, dryRun = false) {
-  const state = await load(api);
+// Every monitored listing is handled by a single batch. Reuse its Issue history
+// during this run only, and re-read live state before closing an existing thread.
+async function monitorHistory(api, context, includeClosed) {
+  if (!context.history || (includeClosed && !context.includesClosed)) {
+    const state = includeClosed ? 'all' : 'open';
+    context.history = await Array.fromAsync(api.pages('/issues', {state}));
+    context.includesClosed = includeClosed;
+  }
+  return context.history;
+}
+
+export async function monitor(api, types, dryRun = false, issues, onPublished, context = {}) {
+  const state = context.state ??= await load(api);
+  if (!dryRun && skipAutomaticSync(state.index)) return;
   const reviews = new Map();
   const missing = new Map();
   const verifiedSources = new Map();
@@ -273,11 +340,14 @@ export async function monitor(api, types, dryRun = false) {
   let indexChanged = false;
   for (const current of state.entries) {
     updated.push(current);
+    if (issues && !issues.has(current.issue)) continue;
     if (current.source !== 'github' || blockedEntry(current)) continue;
     let repo;
     try {
-      repo = await api.repository(current);
+      // A name can be reassigned after a transfer. Reuse only an exact numeric ID match.
+      repo = context.repositories?.get(current.repositoryId) ?? await api.repository(current);
     } catch (error) {
+      if (error instanceof RateLimitError) throw error;
       if (unavailable(error)) missing.set(current.issue, current);
       else annotate('warning', `Skipped listing #${current.issue}. ${error.message} Keeping the approved listing.`);
       continue;
@@ -301,11 +371,14 @@ export async function monitor(api, types, dryRun = false) {
       else await reportOnce(api, current.lastEdit ?? current.issue, filterNote(warnings, current, true));
     }
   }
-  if (indexChanged && !dryRun) await publish(api, {...state, entries: updated}, types, 'Sync GitHub topics, removals and source baselines');
+  if (indexChanged && !dryRun) {
+    await publish(api, {...state, entries: updated}, types, 'Sync GitHub topics, removals and source baselines', onPublished);
+    context.state = undefined;
+  }
   const checkHistory = reviews.size || missing.size;
   if (!checkHistory && !verifiedSources.size) return;
 
-  for await (const issue of api.pages('/issues', {state: checkHistory ? 'all' : 'open'})) {
+  for (const issue of await monitorHistory(api, context, !!checkHistory)) {
     if (issue.pull_request || (issue.state === 'closed' && hasLabel(issue, 'duplicate'))) continue;
     if (!issue.body?.startsWith('<!-- craftengine:refresh -->') && !issue.body?.startsWith('### Entry') &&
         !(missing.size && issue.body?.startsWith('<!-- craftengine:remove -->'))) continue;
@@ -476,7 +549,8 @@ async function publishReview(api, state, types, issue, trigger, action) {
   if (final.state !== 'open' || final.pull_request || isDeclined(final) ||
       final.body !== issue.body || !await unchangedComment(api, trigger)) return;
   const commit = await publish(api, state, types, `${action} extension (#${issue.number})`);
-  await comment(api, issue.number, `Published to \`data/index.json\` in ${commit}`);
+  if (!commit) return;
+  await comment(api, issue.number, `Published to the \`data\` branch in ${commit}`);
   await close(api, issue.number, 'completed');
 }
 
@@ -519,6 +593,7 @@ export async function review(api, types, {issue, comment: trigger}) {
   if (command.invalid) {
     return comment(api, issue.number, 'Use `/prepare` to generate a draft. Post the complete `/merge` command and edited JSON in a new comment to publish.');
   }
+  if (!command.prepare && needsMigration(state.index)) throw new Error(migrationHint);
   // Retry safely if the previous run committed but failed to close the Issue.
   if (entries.some(item => item.issue === issue.number || item.lastEdit === issue.number) ||
       removed.some(item => item.request === issue.number)) {

@@ -154,7 +154,7 @@ Anyone can open a GitHub or external project on the Wiki and choose **Edit** or 
 - When [editing](https://github.com/CraftEngine-Community/craftengine-extension-indexes/issues/new?template=edit-extension.yml), keep the original `Platform` and the listed GitHub URL. For an external site, you can update `Source` to the new HTTPS page.
 - Include all translations and links you want to keep. Clearing `Types` removes all types. Clearing manual translations or invites may reveal repository values.
 - To [delete a listing](https://github.com/CraftEngine-Community/craftengine-extension-indexes/issues/new?template=remove-extension.yml), copy the exact current URL into `Source` and explain why in `Reason` using 1–1,000 plain-text characters. The project itself stays intact.
-- If opening either form directly, find the project in the [published index](https://raw.githubusercontent.com/CraftEngine-Community/craftengine-extension-indexes/data/index.json). Fill in `Entry` as `issue@revision`, such as `42@1`.
+- If opening either form directly, look up the name and byline under `projects` in the [project directory](https://raw.githubusercontent.com/CraftEngine-Community/craftengine-extension-indexes/data/index.json). Copy the matching `issue@revision` key, such as `51@2`, into `Entry`.
 
 </details>
 
@@ -205,6 +205,12 @@ Other inputs use lowercase form field names. For manual GitHub submissions, the 
 2. The first push runs [Sync index configuration](https://github.com/CraftEngine-Community/craftengine-extension-indexes/actions/workflows/index.yml) to create labels and the `data` branch. You can also run it manually. Restrict direct pushes while allowing workflow writes.
 3. [Discovery](https://github.com/CraftEngine-Community/craftengine-extension-indexes/actions/workflows/discover.yml) runs daily at 20:17 UTC or on demand. To preview candidates locally on Node.js 22+, run `npm ci` followed by `npm run preview`.
 
+**Batch scans** — The workflow processes up to 50 projects at a time and reuses search results by repository ID within the same run. For searches exceeding 1,000 matches it splits the query by creation time and verifies the total. The scanner reads public display files through GitHub Raw first and verifies missing files for existing displays via the Contents API. Each new project gets its own review Issue.
+
+**Rate limits and retries** — When GitHub limits requests or a scan reaches its ten-minute budget, the workflow saves pending batches and the retry time in the Actions cache. It honors GitHub’s wait time. If none is given for a rate limit, the delay starts at one minute and doubles up to 60 minutes. Even manual runs skip the scan during this cooldown.
+
+At minutes 02 and 32 of each hour, the workflow only resumes work due for retry. Daily and manual runs also resume pending work first. If the cache is evicted, the next daily or manual scan rebuilds the full queue.
+
 | Task | What to do |
 | --- | --- |
 | Remove or restore | Only admins can review removals. Comment `/remove` on a removal issue. To restore a listing, approve a new manual submission with `/prepare` and `/merge` as an admin |
@@ -213,14 +219,30 @@ Other inputs use lowercase form field names. For manual GitHub submissions, the 
 | [Register a type](types.json) | Follow the format of the existing entry `"plugin": {"en":"Plugin","zh-Hans":"插件"}`. Both labels require 1–80 characters each. IDs allow 1–50 lowercase letters, digits and hyphens, starting with a letter or digit. Reserve `craftengine-extension` for discovery |
 | Issue labels | `automated` and `manual` identify the origin. `duplicate` points to the original thread. `superseded` marks an outdated review |
 
-In `index.json` on the `data` branch, `tracking.source` holds the last confirmed repository data and `tracking.ownerId` identifies the owner.
+</details>
 
-`tracking.patch` stores manual edits as a JSON Merge Patch. A `null` removes a field. Arrays are replaced in full.
+<details>
+<summary>Review records, Wiki publishing and v2 migration</summary>
 
-The Wiki reads the merged `index.bjson` and approved images in `media/`. Updates do not require a Wiki rebuild.
+**Review records** — On the `data` branch, `index.json` is a compact directory. Its `projects` object maps each `issue@revision` key to a name and optional byline, as in `"51@2": "Paper Lanterns · Starlight Studio"`. The `removed` list contains only the original issue numbers of removed projects.
 
-**Existing artwork** — Allow both `.webp` and `.avif` in the EdgeOne access and origin rewrite rules, then deploy the updated Wiki. Run [Optimize existing extension images](https://github.com/CraftEngine-Community/craftengine-extension-indexes/actions/workflows/optimize-media.yml) manually on `main`. Select `dry_run` to measure savings without publishing. The job fetches originals from the authors’ repositories and checks them against the approved WebP hashes. It skips changed or unavailable sources. Only this migration keeps WebP when AVIF is no smaller.
+Full records are grouped by original issue number in ranges of 100. For example, project #51 is in `entries/0-99/51.json` and the removal record for project #8 is in `removed/0-99/8.json`.
 
-Use the listing’s top-level `display` in either index for image URLs. Each filename is the SHA-256 of the published file. The `sha256:` identifiers under `tracking` refer to the author's original bytes. An unchanged source reuses its published image. One commit updates the indexes and replaces images, removing an old file only after its last reference is gone. Earlier versions remain recoverable in Git history.
+- In a project record, `tracking.source` holds the last confirmed repository data and `tracking.ownerId` identifies the owner. `tracking.patch` stores manual edits as a JSON Merge Patch. A `null` removes a field. Arrays are replaced in full.
+- The top-level `display` points to images in `media/`, named by the published file’s SHA-256. The `sha256:` identifiers under `tracking` refer to the author’s originals. Unchanged originals reuse published images. An image is removed only after its last reference is gone and remains recoverable in Git history.
+
+**Static Wiki index** — Whenever you publish or run **Sync index configuration**, the workflow generates the Wiki files and commits all changes together. Routine updates require no Wiki rebuild.
+
+- The single entry point, `index.bjson` (v2), includes each project’s name, author, types, source platform, original issue number and revision, plus available English and Simplified Chinese names and bylines. It also includes all public fields for the 10 newest projects.
+- Other listings are grouped by original issue number in ranges of 100. The Wiki filters and sorts the entire directory locally and loads the chunks needed for each page. Opening a card’s details requires no further request.
+- Focusing the search box or opening a search link can fetch the remaining public details in one request. The Wiki searches both languages, names, bylines and project URLs locally. A page missing more than four chunks uses the same aggregate file. When only one chunk exists, it also serves as the search file. Images load as cards approach the viewport.
+- Both detail and search files use `chunks/<sha256>.bjson`, where the hash is the file’s SHA-256 digest in 64 lowercase hexadecimal characters.
+
+**Migrating from v1** — The updated workflows skip automatic sync and block publication on a v1 index until you run the migration. Versions 1 and 2 are incompatible, so coordinate the two repositories’ releases.
+
+1. Configure EdgeOne first. Allow `^/chunks/([0-9a-f]{64}[.]bjson)$` in both access and origin rewrite rules and fetch the matching path on the `data` branch. Allow both `.webp` and `.avif` images. Use the same CORS and long-term caching settings for chunks as for `media/`. Keep a short cache lifetime for `/index.bjson` and purge only that URL when it changes.
+2. To preview the expected files and sizes, run `node src/cli.mjs migrate-directory --dry-run` locally. This preview is available only from the CLI.
+3. Manually run [Migrate extension directory and images](https://github.com/CraftEngine-Community/craftengine-extension-indexes/actions/workflows/optimize-media.yml) once on `main`. The workflow takes no inputs and publishes the directory, Wiki chunks and images together. It replaces an existing WebP only if it can verify the author’s original and the resulting AVIF is smaller.
+4. Deploy the matching Wiki version immediately afterward. Verify that the index, chunks and images load. Users with the previous Wiki open should refresh their tabs. Once migration is verified, you can remove this one-time workflow.
 
 </details>
