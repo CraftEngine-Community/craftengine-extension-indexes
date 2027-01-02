@@ -43,8 +43,8 @@ body:
     id: types
     attributes:
       label: Types
-      description: 'Separate [type IDs](https://github.com/CraftEngine-Community/craftengine-extension-indexes/blob/main/types.json) with commas. Leave blank to clear all types.'
-      placeholder: 'resourcepack, craftengine-pack'
+      description: 'Separate [type IDs](https://github.com/CraftEngine-Community/craftengine-extension-indexes/blob/main/types.json) with commas. Leaving this field blank clears all types. Every paid project must include `paid` alongside its other types.'
+      placeholder: 'tool, paid'
   - type: input
     id: author
     attributes:

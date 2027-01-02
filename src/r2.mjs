@@ -47,10 +47,10 @@ export async function openBucket(env, {readOnly = false, verifyCors = false, sen
       R2_SECRET_ACCESS_KEY: secretAccessKey} = env;
     const bucket = env.R2_BUCKET || 'craftengine-extension-indexes';
     if (!/^[a-f0-9]{32}$/.test(account ?? '') || !/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(bucket ?? '')) {
-      throw new Error('Check the R2_ACCOUNT_ID repository secret and R2 bucket name.');
+      throw new Error('Invalid R2_ACCOUNT_ID or bucket name.');
     }
     if (!accessKeyId?.trim() || !secretAccessKey?.trim()) {
-      throw new Error('Set R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY in Actions secrets.');
+      throw new Error('Missing R2_ACCESS_KEY_ID or R2_SECRET_ACCESS_KEY.');
     }
     base = `https://${account}.r2.cloudflarestorage.com/${bucket}`;
     const {AwsClient} = await import('aws4fetch');
@@ -74,7 +74,7 @@ export async function openBucket(env, {readOnly = false, verifyCors = false, sen
     if (response.status === 200) {
       if (readOnly && verifyCors && response.headers.get('access-control-allow-origin') !== '*') {
         await response.body?.cancel();
-        throw new Error(`Public CORS check failed at ${key}. Apply cors.json and refresh cached responses.`);
+        throw new Error(`Public CORS check failed at ${key}. Expected Access-Control-Allow-Origin to be "*".`);
       }
       return response;
     }

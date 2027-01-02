@@ -6,6 +6,8 @@
 
 ## 申请收录
 
+**所有付费项目都必须添加 `paid` 标签**
+
 如果已有[正在审核的申请](https://github.com/CraftEngine-Community/craftengine-extension-indexes/issues?q=is%3Aissue+is%3Aopen+-label%3Arejected)，请直接在对应的 Issue 下补充信息
 
 **GitHub 仓库 · 自动索引**
@@ -45,7 +47,9 @@
 
 ## 类型标签
 
-在 **Topics** 中逐个添加标签，表单的 **Types** 用逗号分隔，如 `plugin, resourcepack`，留空显示为「无分类」
+在 **Topics** 中逐个添加标签，表单的 **Types** 用逗号分隔，留空显示为「无分类」
+
+例如付费资源包在 GitHub 上分别添加 `resourcepack` 和 `paid`，在表单中填写 `resourcepack, paid`
 
 | 插件 | 资源包 | CE 包 | 工具 | 付费 |
 | --- | --- | --- | --- | --- |
@@ -158,16 +162,17 @@ https://qun.qq.com/universal-share/share
 
 </details>
 
-## 索引维护
+## 申请审核
 
 <details>
-<summary>手动收录、申请审核与冲突处理</summary>
+<summary>新增、修改与冲突处理</summary>
 
 拥有 **Write、Maintain 或 Admin** 权限的协作者可审核新增和修改
 
-1. 核对来源和过滤提示，如有新图片，按 Issue 中的链接下载 `extension-media` 检查
-2. 评论 `/prepare` 生成草稿，把整段命令复制到同一 Issue 的**新评论**
-3. 保留首行的草稿编号，编辑完整 JSON 后发送，工作流按这条评论发布，草稿失效时重新生成
+1. 核对项目来源、类型和过滤提示，付费项目的 `types` 必须包含 `paid`
+2. 如有新图片，按 Issue 中的链接下载 `extension-media` 检查
+3. 评论 `/prepare` 生成草稿，把整段命令复制到同一 Issue 的**新评论**
+4. 保留首行的草稿编号，编辑完整 JSON 后发送，工作流按这条评论发布，草稿失效时重新生成
 
 ```text
 /merge <draft-id>
@@ -189,53 +194,27 @@ https://qun.qq.com/universal-share/share
 
 **拒绝**　评论 `/reject` 或添加 `rejected` 标签可关闭申请并跳过同一版本，重新审核时移除标签并重新打开 Issue
 
-**维护者补录**　在 Actions 中选择对应的工作流，点击 **Run workflow**，分支选 `main`，提交后在生成的 Issue 中审核
+</details>
+
+<details>
+<summary>删除与恢复</summary>
+
+仅 **Admin** 可审核删除申请和恢复条目
+
+- 核对项目链接和删除理由，单独评论 `/remove` 确认删除，或评论 `/reject` 保留条目
+- 机器人会在删除前再次检查失效的仓库，仓库已恢复或暂时无法核实时会保留条目
+- 恢复条目时，先提交新的手动收录申请，再由管理员使用 `/prepare` 和 `/merge` 审核
+
+</details>
+
+<details>
+<summary>维护者补录</summary>
+
+在 Actions 中选择对应的工作流，点击 **Run workflow**，分支选 `main`，提交后在生成的 Issue 中审核
 
 - [GitHub 仓库](https://github.com/CraftEngine-Community/craftengine-extension-indexes/actions/workflows/add-github.yml)只能通过此工作流手动补录，`source` 填 `所有者/仓库名` 或完整仓库链接，`name` 和 `author` 留空时使用仓库名和所有者
 - [第三方网站](https://github.com/CraftEngine-Community/craftengine-extension-indexes/actions/workflows/add-external.yml)的 `source` 填 HTTPS 项目链接，`name` 填项目名称
 
-其余参数对应收录表单中的同名字段，参数名使用小写，补录 GitHub 仓库时使用手填的展示信息，首次收录时记录仓库现状供后续比对
-
-</details>
-
-<details>
-<summary>部署、删除与恢复、黑名单和类型管理</summary>
-
-1. 以 `main` 为默认分支，启用 Issues 和 Actions。日常工作流只读仓库内容，保留 Issues 写入权限。
-2. 应用 [cors.json](cors.json)，设置仓库机密 `R2_ACCOUNT_ID`、`R2_ACCESS_KEY_ID` 和 `R2_SECRET_ACCESS_KEY`。仅在初始化全新空桶时，才运行 [Sync index configuration](https://github.com/CraftEngine-Community/craftengine-extension-indexes/actions/workflows/index.yml) 并勾选 `initialize_empty`。
-3. [扫描工作流](https://github.com/CraftEngine-Community/craftengine-extension-indexes/actions/workflows/discover.yml)每天在 UTC 20:17 运行，也可手动启动。本地使用 Node.js 22+，依次执行 `npm ci` 和 `npm run preview` 可预览候选项目
-
-**批量扫描**　工作流每批处理最多 50 项，按仓库 ID 复用同轮搜索结果。单次搜索超过 1,000 项时，按创建时间划分区间并核对总数。公开仓库的展示配置和图片优先从 GitHub Raw 读取，已有配置的文件返回 404 时用 Contents API 复核。每个新项目仍单独创建一个审核 Issue。
-
-**限流与续扫**　GitHub 限流或扫描达到 10 分钟的时间预算时，工作流将未完成的批次和重试时间存入 Actions 缓存。限流时优先遵守 GitHub 指定的等待时间，未指定时从 1 分钟开始逐次翻倍，最长 60 分钟。冷却期内手动启动也会跳过。
-
-每小时第 2 和第 32 分钟只检查到期的续扫任务。每日或手动运行时也会优先续扫。缓存被淘汰后，下一次每日或手动扫描会重新建立完整队列。
-
-| 操作 | 规则 |
-| --- | --- |
-| 删除与恢复 | 仅 Admin 可审核删除申请，在删除 Issue 评论 `/remove`，恢复时通过新的手动申请执行 `/prepare` 和 `/merge` |
-| 仓库失效 | 仓库 ID 返回 404 或 410 时创建删除 Issue，确认时再次检查，仓库恢复或网络异常都会保留条目 |
-| [黑名单](blocklist.json) | 例如 `{"owners":["example"],"ownerIds":[12345678]}`，用户名和组织名不区分大小写，账号 ID 用数字，命中任一项即跳过，已有条目不变 |
-| [类型注册](types.json) | 参考已有的 `"plugin": {"en":"Plugin","zh-Hans":"插件"}` 添加新类型，两种显示名各 1–80 字符，ID 只用小写字母、数字和短横线，最长 50 位，不能以短横线开头或使用 `craftengine-extension` |
-| Issue 标签 | `automated` 自动发起，`manual` 手动发起，`duplicate` 引导至原帖，`superseded` 表示旧复审已过期 |
-
-</details>
-
-<details>
-<summary>审核记录与 Wiki 发布</summary>
-
-**审核记录**　R2 上的 [index.json](https://craftengine-extension-indexes.gtemc.net/index.json) 是轻量清单。`projects` 用 `issue@revision` 对应项目名称和可选署名，例如 `"51@2": "纸灯笼 · 星光工坊"`。`removed` 只列出已移除项目的原始 Issue 编号。
-
-完整记录按原始 Issue 编号分组，每组覆盖 100 个编号。以项目 #51 为例，读取清单中 `records["0-99"]` 的值，访问同一域名下的 `records/<该值>.json`，取键 `"51"`。移除记录也按原始编号查询。
-
-- 项目记录中的 `tracking.source` 和 `tracking.ownerId` 保存上次确认的仓库数据和所有者账号 ID。`tracking.patch` 用 JSON Merge Patch 记录人工修改，`null` 删除字段，数组整组替换。
-- 项目外层的 `display` 指向 `media/` 中的发布图片，文件名取自发布文件的 SHA-256。`tracking` 下的 `sha256:` 标识对应作者的原图。原图未变时沿用已发布的图片地址，包括已有的 WebP。新增或更换的图片都从原图直接编码为 AVIF。旧的内容哈希地址保留在 R2，避免已打开的页面失效。
-
-**Wiki 静态索引**　发布和 **Sync index configuration** 会自动生成 Wiki 所需文件，先上传分块和图片，再用 ETag 条件写入切换清单，最后更新 `index.bjson`。中断后可运行同步工作流修复。日常更新无需重建 Wiki。
-
-- 唯一入口 `index.bjson`（v2）包含全部项目的名称、作者、类型、来源平台、原始 Issue 编号和修订号，以及已有的中英文名称和署名。最新 10 个项目还包含完整公开信息。
-- 其余项目按原始 Issue 编号每 100 个编号分一块。Wiki 在本地对全部项目筛选和排序，按需加载当前页的分块。点开卡片无需再取详情。
-- 聚焦搜索框或打开带搜索词的链接时，Wiki 可一次取回剩余项目的公开详情，在本地搜索中英文描述、名称、作者和项目链接。当前页缺少的分块超过 4 个时也复用这个文件。若只剩一块，搜索和翻页使用同一文件。图片仍按可见范围加载。
-- 分块和搜索文件均使用 `chunks/<sha256>.bjson`，其中 `<sha256>` 是文件内容的 SHA-256 值，用 64 个小写十六进制字符表示。
+其余参数对应收录表单中的同名字段，参数名使用小写
 
 </details>

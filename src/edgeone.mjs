@@ -36,7 +36,7 @@ export async function purgeIndex(env, send = fetch) {
   sourceUrl(env);
   const {EDGEONE_ZONE_ID: zone, TENCENT_SECRET_ID: id, TENCENT_SECRET_KEY: key} = env;
   if (!/^zone-[a-z0-9]+$/i.test(zone) || !id?.trim() || !key?.trim()) {
-    throw new Error('Check EDGEONE_ZONE_ID and the Tencent Cloud credentials in Actions settings.');
+    throw new Error('Invalid EDGEONE_ZONE_ID or missing Tencent Cloud credentials.');
   }
   const body = JSON.stringify({ZoneId: zone, Type: 'purge_url', Targets: [mirror]});
   const timestamp = Math.floor(Date.now() / 1000);
@@ -92,7 +92,7 @@ export async function waitForIndex(phase, env, get = fetch, pause = sleep) {
   const origin = phase === 'origin';
   if (!origin && phase !== 'verify') throw new Error('Unknown cache refresh phase.');
   if (origin && env.CONFIGURED !== 'true') {
-    throw new Error('EdgeOne refresh skipped. Check the three repository secrets in Actions settings.');
+    throw new Error('EdgeOne refresh skipped because required secrets are missing.');
   }
   const source = sourceUrl(env);
   const manual = origin && env.MANUAL_REFRESH === 'true';

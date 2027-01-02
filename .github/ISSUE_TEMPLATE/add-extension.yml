@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        **GitHub repository?** Add `craftengine-extension` under **About → Topics** in your public repository.
+        **GitHub repository?** Add `craftengine-extension` under **About → Topics** in your public repository. For any paid project, add `paid` alongside its other topics.
         The daily scan will open a review issue for you.
 
         Use this form for projects hosted on other sites. If there is an [open request](https://github.com/CraftEngine-Community/craftengine-extension-indexes/issues?q=is%3Aissue+is%3Aopen+-label%3Arejected) for your project, add your details there.
@@ -30,8 +30,8 @@ body:
     id: types
     attributes:
       label: Types
-      description: 'Separate [type IDs](https://github.com/CraftEngine-Community/craftengine-extension-indexes/blob/main/types.json) with commas. Leave blank for Uncategorized.'
-      placeholder: 'resourcepack, craftengine-pack'
+      description: 'Separate [type IDs](https://github.com/CraftEngine-Community/craftengine-extension-indexes/blob/main/types.json) with commas. All paid projects must include `paid` alongside their other types.'
+      placeholder: 'resourcepack, paid'
   - type: input
     id: author
     attributes:

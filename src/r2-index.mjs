@@ -83,7 +83,7 @@ export class R2Index {
     }
     const current = await this.#bucket.get(manifestPath);
     if (!current) {
-      if (!allowEmpty) throw new Error('R2 is not initialized. Check the bucket before initializing a new index.');
+      if (!allowEmpty) throw new Error('The R2 index is not initialized.');
       this.#observed = {etag: null, index: null};
     } else if (!this.#observed?.body?.equals(current.bytes)) {
       const index = await unpack(current.bytes, this.#bucket);

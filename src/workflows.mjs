@@ -436,13 +436,13 @@ async function unchangedComment(api, trigger) {
   }
 }
 
-async function publishReview(api, state, types, issue, trigger, action) {
+async function publishReview(api, state, types, issue, trigger, confirmation) {
   const final = await api.get(`/issues/${issue.number}`);
   if (final.state !== 'open' || final.pull_request || isDeclined(final) ||
       final.body !== issue.body || !await unchangedComment(api, trigger)) return;
   const result = await publish(api, state, types);
   if (!result) return;
-  await comment(api, issue.number, `${action} request published to Cloudflare R2.`);
+  await comment(api, issue.number, confirmation);
   await close(api, issue.number, 'completed');
 }
 
@@ -510,7 +510,7 @@ export async function review(api, types, {issue, comment: trigger}) {
     }
     state.entries = entries.filter(entry => entry !== current);
     state.removed = [...removed, removalRecord(current, issue.number)];
-    return publishReview(api, state, types, issue, trigger, 'Remove');
+    return publishReview(api, state, types, issue, trigger, 'Listing removed from the index.');
   }
 
   if (request.warnings) {
@@ -599,5 +599,5 @@ export async function review(api, types, {issue, comment: trigger}) {
   if (observed) confirmed = confirmSource(confirmed, next, current, observed, reviewingSource);
   state.entries = [...entries.filter(item => item !== current), confirmed]
     .sort((a, b) => a.name.localeCompare(b.name, 'en') || a.issue - b.issue);
-  return publishReview(api, state, types, issue, trigger, request.target ? 'Update' : 'Add');
+  return publishReview(api, state, types, issue, trigger, request.target ? 'Listing updated.' : 'Listing added to the index.');
 }

@@ -74,7 +74,7 @@ const detail = [
   'Play now', '开始游戏', 'Join us', '加入我们',
 ];
 
-test('an empty source index produces only a version 2 directory', () => {
+test('an empty index produces a directory without any chunks', () => {
   assert.equal(transportPath, 'index.bjson');
   const files = encodeDirectory(index);
   assert.deepEqual([...files.keys()], [transportPath]);

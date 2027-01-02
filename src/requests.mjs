@@ -20,7 +20,8 @@ export function instructions(types) {
   return [
     'Reviewers with write access can comment `/prepare` for an editable merge command or `/reject` to decline.',
     `Choose from ${choices} or use \`[]\` for Uncategorized.`,
-  ].join('\n\n');
+    types.paid && 'Every paid project must include `paid` alongside its other types.',
+  ].filter(Boolean).join('\n\n');
 }
 
 function mediaReview({display}, previous) {

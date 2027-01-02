@@ -234,7 +234,7 @@ test('an author can replace and remove optimized artwork without spurious review
   assert.match(api.issues[0].body, /Download the `extension-media` artifact/);
   assert.equal(api.commits.length, 0);
   await api.merge(api.issues[0]);
-  assert.ok(api.comments.some(reply => reply.body.includes('published to Cloudflare R2')));
+  assert.ok(api.comments.some(reply => reply.body === 'Listing added to the index.'));
   const first = current().display.icon;
   assert.match(first, /\.avif$/);
   assert.equal(current().tracking.source.display.icon, 'sha256:' + hash('sha256', bytes));
