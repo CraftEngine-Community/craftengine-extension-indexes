@@ -87,6 +87,14 @@ export async function openBucket(env, {readOnly = false, verifyCors = false, sen
     if (response.status === 412 || response.status === 409) {
       throw new Error(`Concurrent R2 update at ${key}. Reload the index and retry.`);
     }
+    if (readOnly) {
+      const ray = response.headers.get('cf-ray');
+      const details = [];
+      if (/^[a-f0-9]{12,32}(-[a-z]{3})?$/i.test(ray ?? '')) details.push(`CF-Ray ${ray}`);
+      if (response.headers.get('cf-mitigated') === 'challenge') details.push('Cloudflare challenge');
+      const info = [`HTTP ${response.status}`, ...details].join(', ');
+      throw new Error(`Public GET ${url} failed (${info}).`);
+    }
     throw new Error(`R2 ${method} ${key} failed (HTTP ${response.status}).`);
   }
 

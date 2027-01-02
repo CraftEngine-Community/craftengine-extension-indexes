@@ -3,7 +3,7 @@ import test from 'node:test';
 import {digest, openBucket} from '../src/r2.mjs';
 import {publicBase} from '../src/r2-config.mjs';
 import {R2Index} from '../src/r2-index.mjs';
-import {migrateSnapshot, verifySnapshot} from '../src/migrate-r2.mjs';
+import {confirmPublicSnapshot, migrateSnapshot, verifySnapshot} from '../src/migrate-r2.mjs';
 import {withSource} from '../src/patch.mjs';
 import {encodeDirectory} from '../src/transport.mjs';
 
@@ -169,6 +169,61 @@ test('a weak ETag blocks retirement and the next migration verifies existing obj
     if (signed) assert.doesNotMatch(headers.get('authorization'), /accept-encoding/);
   }
   assert.deepEqual(new Set(calls.filter(call => !call.signed).map(call => call.key)), new Set(files.keys()));
+});
+
+test('a public denial reports the public endpoint and Cloudflare diagnostics without dumping the response', async () => {
+  const {bucket, published, options} = await fixture();
+  options.fail = () => new Response('sensitive body', {status: 403, headers: {
+    'cf-ray': 'a738a6d73d35c631-AMS', 'cf-mitigated': 'challenge', 'set-cookie': 'private',
+  }});
+  await assert.rejects(bucket.get('index.json'), {message: 'R2 GET index.json failed (HTTP 403).'});
+  await assert.rejects(published.get('index.json'), {
+    message: `Public GET ${origin}/index.json failed (HTTP 403, CF-Ray a738a6d73d35c631-AMS, Cloudflare challenge).`,
+  });
+});
+
+test('an independent public check and signed confirmation each read every object once plus a final ETag check', async () => {
+  const {bucket, published, files, options, calls, writes} = await fixture();
+  await migrateSnapshot(snapshot, bucket, published);
+  calls.length = 0;
+  const {sha256, count} = await verifySnapshot(published);
+  assert.equal(count, files.size);
+  assert.equal(calls.length, files.size);
+  assert.ok(calls.every(call => !call.signed && call.headers.get('origin') === 'https://momirealms.net'));
+  const expected = [...files].map(([key, bytes]) => `${digest(bytes)}  ${key}\n`).sort().join('');
+  assert.equal(sha256, digest(expected));
+
+  options.fail = (_key, _method, signed) => !signed && new Response(null, {status: 403});
+  await assert.rejects(migrateSnapshot(snapshot, bucket, published), /Public GET.*403/);
+  calls.length = 0;
+  await confirmPublicSnapshot(snapshot, bucket, sha256);
+  assert.equal(calls.length, files.size + 1);
+  assert.equal(calls.at(-1).key, 'index.json');
+  assert.ok(calls.every(call => call.signed));
+  assert.deepEqual(writes(), []);
+});
+
+test('independent verification rejects invalid input, stale data, damaged media and races without repairs', async () => {
+  const {bucket, published, files, options, calls, writes} = await fixture();
+  await migrateSnapshot(snapshot, bucket, published);
+  const {sha256} = await verifySnapshot(published);
+  calls.length = 0;
+  await assert.rejects(confirmPublicSnapshot(snapshot, bucket, 'yes'), /Invalid public snapshot/);
+  assert.equal(calls.length, 0);
+  await assert.rejects(confirmPublicSnapshot(snapshot, bucket, '0'.repeat(64)), /differs/);
+  await assert.rejects(confirmPublicSnapshot({...snapshot, index: catalog}, bucket, sha256), /differ from the source/);
+  options.cors = 'https://example.org';
+  await assert.rejects(verifySnapshot(published), /CORS/);
+  options.cors = '*';
+  files.set(path, Buffer.from('corrupt'));
+  await assert.rejects(verifySnapshot(published), /verification failed at media/);
+  await assert.rejects(confirmPublicSnapshot(snapshot, bucket, sha256), /verification failed at media/);
+  files.set(path, image);
+  let reads = 0;
+  options.fail = key => key === 'index.json' && ++reads === 2 &&
+    new Response(files.get(key), {headers: {ETag: '"changed"'}});
+  await assert.rejects(confirmPublicSnapshot(snapshot, bucket, sha256), /changed during verification/);
+  assert.deepEqual(writes(), []);
 });
 
 test('public CORS, missing media or a stale public index prevent verified retirement', async () => {

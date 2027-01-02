@@ -2,6 +2,11 @@ name: Migrate to R2 and retire data branch
 
 on:
   workflow_dispatch:
+    inputs:
+      verified_public_sha256:
+        description: 'Optional. Paste the result of node src/migrate-r2.mjs --verify-public to verify existing R2 files without uploading. Success retires data.'
+        required: false
+        type: string
 
 permissions: {}
 
@@ -34,10 +39,11 @@ jobs:
           ref: refs/heads/data
           path: legacy-snapshot
           persist-credentials: false
-      - name: Import and verify the full snapshot, public downloads and CORS
+      - name: Verify the R2 snapshot against the data branch and public downloads
         id: import
         run: node src/migrate-r2.mjs legacy-snapshot --publish
         env:
+          VERIFIED_PUBLIC_SHA256: ${{ inputs.verified_public_sha256 }}
           R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
