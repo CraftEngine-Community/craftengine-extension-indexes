@@ -29,7 +29,6 @@ if (['discover', 'github', 'external'].includes(mode)) {
   await monitor(api, types, dryRun);
 } else if (!dryRun && mode === 'sync') {
   await syncTypes(api, types, {
-    skipMissing: env.GITHUB_EVENT_NAME === 'push',
     allowEmpty: env.GITHUB_EVENT_NAME === 'workflow_dispatch' && env.INITIALIZE_EMPTY === 'true',
   });
 } else if (!dryRun && ['review', 'preview', 'decline'].includes(mode)) {

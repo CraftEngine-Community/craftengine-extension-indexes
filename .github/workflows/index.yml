@@ -18,7 +18,7 @@ on:
   workflow_dispatch:
     inputs:
       initialize_empty:
-        description: 'Create a new, empty directory only if no R2 index exists. Leave off for migration.'
+        description: 'Initialize a new empty R2 bucket only if no index exists.'
         required: false
         default: false
         type: boolean

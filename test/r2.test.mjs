@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {checkAccess} from '../src/check-access.mjs';
 import {digest, openBucket} from '../src/r2.mjs';
 import {publicBase} from '../src/r2-config.mjs';
 import {R2Index} from '../src/r2-index.mjs';
-import {confirmPublicSnapshot, migrateSnapshot, verifySnapshot} from '../src/migrate-r2.mjs';
 import {withSource} from '../src/patch.mjs';
 import {encodeDirectory} from '../src/transport.mjs';
 
@@ -41,7 +41,7 @@ async function fixture() {
     return new Response(current, {headers: {ETag: etag, 'Access-Control-Allow-Origin': options.cors}});
   }
   const bucket = await openBucket(env, {send});
-  const published = await openBucket(env, {send, readOnly: true, verifyCors: true});
+  const published = await openBucket({}, {send, readOnly: true, verifyCors: true});
   return {bucket, published, files, calls, options, store: new R2Index(bucket),
     writes: () => calls.filter(call => call.method === 'PUT').map(call => call.key)};
 }
@@ -63,16 +63,20 @@ const project = {
   display: {icon: 'sha256:' + digest('original')},
 };
 const listing = {...withSource({...project, issue: 90, revision: 2}, 3, project), display: {icon: path}};
-const snapshot = {
-  index: {...catalog, entries: [...catalog.entries, listing]},
-  media: new Map([[path, image]]),
-};
+const illustrated = {...catalog, entries: [...catalog.entries, listing]};
+const media = new Map([[path, image]]);
 
-async function initialize(store, index = catalog) {
+async function initialize(store, index = catalog, media) {
   const {etag} = await store.readIndex({allowEmpty: true});
   assert.equal(etag, null);
-  const result = await store.writeIndex(etag, index);
+  const result = await store.writeIndex(etag, index, {media});
   assert.equal(result.hash, digest(encodeDirectory(index).get('index.bjson')));
+}
+
+async function checkDirectory(bucket, index) {
+  for (const [key, bytes] of encodeDirectory(index)) {
+    assert.deepEqual((await bucket.get(key)).bytes, bytes, key);
+  }
 }
 
 test('R2 S3 requests sign only the bucket endpoint with auto region and the payload hash', async () => {
@@ -124,13 +128,12 @@ test('bad endpoints or credentials, broken responses and missing buckets never i
   assert.deepEqual(writes(), []);
 });
 
-test('migration stages approved files, switches the Wiki root last and verifies both endpoints', async () => {
-  const {bucket, published, calls, files, writes} = await fixture();
-  await migrateSnapshot(snapshot, bucket, published);
+test('R2 stages approved files and switches the Wiki root last for public readers', async () => {
+  const {store, published, calls, files, writes} = await fixture();
+  await initialize(store, illustrated, media);
   assert.deepEqual(writes().slice(-2), ['index.json', 'index.bjson']);
   assert.equal(writes().filter(key => key.startsWith('records/')).length, 3);
   assert.equal(writes().filter(key => key.startsWith('chunks/')).length, 3);
-  assert.deepEqual(new Set(calls.filter(call => !call.signed).map(call => call.key)), new Set(files.keys()));
   const manifest = JSON.parse(files.get('index.json'));
   assert.equal(manifest.projects['90@2'], 'Plugin · Owner');
   assert.deepEqual(manifest.removed, [101]);
@@ -142,33 +145,39 @@ test('migration stages approved files, switches the Wiki root last and verifies 
     assert.equal(headers.get('cache-control').includes('immutable'), key.includes('/'));
   }
   calls.length = 0;
-  await migrateSnapshot(snapshot, bucket, published);
-  assert.deepEqual(writes(), []);
-  await assert.rejects(migrateSnapshot({...snapshot, index: catalog}, bucket, published), /different index/);
-  assert.deepEqual(writes(), []);
+  const {index, etag} = await new R2Index(published).readIndex();
+  assert.equal(etag, null);
+  assert.deepEqual(index, illustrated);
+  await checkDirectory(published, index);
+  assert.deepEqual((await published.get(path)).bytes, image);
+  assert.deepEqual(calls.map(call => call.key).sort(), [...files.keys()].sort());
+  assert.ok(calls.every(call => !call.signed && call.method === 'GET' &&
+    call.headers.get('origin') === 'https://momirealms.net'));
 });
 
-test('a weak ETag blocks retirement and the next migration verifies existing objects without rewriting them', async () => {
-  const {bucket, published, files, calls, options, writes} = await fixture();
+test('signed reads request identity encoding and reject weak ETags before conditional updates', async () => {
+  const {store, bucket, files, calls, options, writes} = await fixture();
+  await initialize(store);
+  calls.length = 0;
   options.fail = (key, method, signed) => {
-    if (signed && method === 'GET' && key === 'index.json' && files.has(key)) {
+    if (signed && method === 'GET' && key === 'index.json') {
       const body = files.get(key);
       return new Response(body, {headers: {ETag: `W/${tag(body)}`}});
     }
   };
-  await assert.rejects(migrateSnapshot(snapshot, bucket, published), /Weak R2 ETag.*index\.json/);
-  assert.deepEqual(writes().slice(-2), ['index.json', 'index.bjson']);
-  assert.ok(calls.every(call => call.signed));
+  const reader = new R2Index(bucket);
+  await assert.rejects(reader.readIndex(), /Weak R2 ETag.*index\.json/);
+  assert.equal(calls.length, 1);
 
   options.fail = undefined;
-  calls.length = 0;
-  await migrateSnapshot(snapshot, bucket, published);
+  const {etag, index} = await reader.readIndex();
+  assert.equal(etag, tag(files.get('index.json')));
+  assert.deepEqual(index, catalog);
   assert.deepEqual(writes(), []);
-  for (const {signed, headers} of calls) {
-    assert.equal(headers.get('accept-encoding'), signed ? 'identity' : null);
-    if (signed) assert.doesNotMatch(headers.get('authorization'), /accept-encoding/);
+  for (const {headers} of calls) {
+    assert.equal(headers.get('accept-encoding'), 'identity');
+    assert.doesNotMatch(headers.get('authorization'), /accept-encoding/);
   }
-  assert.deepEqual(new Set(calls.filter(call => !call.signed).map(call => call.key)), new Set(files.keys()));
 });
 
 test('a public denial reports the public endpoint and Cloudflare diagnostics without dumping the response', async () => {
@@ -182,78 +191,92 @@ test('a public denial reports the public endpoint and Cloudflare diagnostics wit
   });
 });
 
-test('an independent public check and signed confirmation each read every object once plus a final ETag check', async () => {
-  const {bucket, published, files, options, calls, writes} = await fixture();
-  await migrateSnapshot(snapshot, bucket, published);
+test('the Actions check makes one anonymous GET to the public manifest without cache busting or redirects', async () => {
+  const {store, calls, files} = await fixture();
+  await initialize(store);
+  const send = async request => {
+    calls.push(request);
+    return new Response(files.get('index.json'), {headers: {
+      'cf-ray': 'a738a6d73d35c631-AMS', 'cf-cache-status': 'DYNAMIC', 'Access-Control-Allow-Origin': '*',
+    }});
+  };
   calls.length = 0;
-  const {sha256, count} = await verifySnapshot(published);
-  assert.equal(count, files.size);
-  assert.equal(calls.length, files.size);
-  assert.ok(calls.every(call => !call.signed && call.headers.get('origin') === 'https://momirealms.net'));
-  const expected = [...files].map(([key, bytes]) => `${digest(bytes)}  ${key}\n`).sort().join('');
-  assert.equal(sha256, digest(expected));
-
-  options.fail = (_key, _method, signed) => !signed && new Response(null, {status: 403});
-  await assert.rejects(migrateSnapshot(snapshot, bucket, published), /Public GET.*403/);
-  calls.length = 0;
-  await confirmPublicSnapshot(snapshot, bucket, sha256);
-  assert.equal(calls.length, files.size + 1);
-  assert.equal(calls.at(-1).key, 'index.json');
-  assert.ok(calls.every(call => call.signed));
-  assert.deepEqual(writes(), []);
+  const result = await checkAccess(send);
+  assert.deepEqual(result, {status: 200, challenge: false, cors: true, ray: 'a738a6d73d35c631-AMS', cache: 'DYNAMIC'});
+  assert.equal(calls.length, 1);
+  const [request] = calls;
+  assert.equal(request.url, origin + '/index.json');
+  assert.equal(request.method, 'GET');
+  assert.equal(request.redirect, 'error');
+  assert.deepEqual([...request.headers], [['origin', 'https://momirealms.net']]);
 });
 
-test('independent verification rejects invalid input, stale data, damaged media and races without repairs', async () => {
-  const {bucket, published, files, options, calls, writes} = await fixture();
-  await migrateSnapshot(snapshot, bucket, published);
-  const {sha256} = await verifySnapshot(published);
-  calls.length = 0;
-  await assert.rejects(confirmPublicSnapshot(snapshot, bucket, 'yes'), /Invalid public snapshot/);
-  assert.equal(calls.length, 0);
-  await assert.rejects(confirmPublicSnapshot(snapshot, bucket, '0'.repeat(64)), /differs/);
-  await assert.rejects(confirmPublicSnapshot({...snapshot, index: catalog}, bucket, sha256), /differ from the source/);
-  options.cors = 'https://example.org';
-  await assert.rejects(verifySnapshot(published), /CORS/);
-  options.cors = '*';
-  files.set(path, Buffer.from('corrupt'));
-  await assert.rejects(verifySnapshot(published), /verification failed at media/);
-  await assert.rejects(confirmPublicSnapshot(snapshot, bucket, sha256), /verification failed at media/);
+test('the Actions check distinguishes a challenge, HTTP denial, CORS and invalid content without logging private data', async () => {
+  const challenge = await checkAccess(async () => new Response('private', {status: 403, headers: {
+    'cf-ray': 'a738a52d39eff27a-IAD', 'cf-mitigated': 'challenge', 'set-cookie': 'private',
+  }}));
+  assert.equal(challenge.status, 403);
+  assert.equal(challenge.ray, 'a738a52d39eff27a-IAD');
+  assert.equal(challenge.error, 'Cloudflare challenge');
+  assert.doesNotMatch(JSON.stringify(challenge), /private/);
+  for (const [status, headers, expected] of [
+    [403, {}, 'HTTP request rejected'],
+    [200, {'cf-ray': 'untrusted value'}, 'Missing wildcard CORS'],
+    [200, {'access-control-allow-origin': '*'}, 'Unreadable index.json'],
+    [200, {'cf-mitigated': 'challenge'}, 'Cloudflare challenge'],
+  ]) {
+    const result = await checkAccess(async () => new Response('<html>', {status, headers}));
+    assert.equal(result.error, expected);
+    assert.equal(result.ray, '-');
+  }
+  assert.equal((await checkAccess(async () => { throw new Error('private'); })).error, 'Network error or redirect');
+});
+
+test('public CORS checks require a wildcard even when the response allows the Wiki origin', async () => {
+  const {published, options, files, writes} = await fixture();
   files.set(path, image);
-  let reads = 0;
-  options.fail = key => key === 'index.json' && ++reads === 2 &&
-    new Response(files.get(key), {headers: {ETag: '"changed"'}});
-  await assert.rejects(confirmPublicSnapshot(snapshot, bucket, sha256), /changed during verification/);
+  for (const cors of ['https://momirealms.net', 'https://example.org', '']) {
+    options.cors = cors;
+    await assert.rejects(published.get(path), /CORS check failed at media/);
+  }
+  options.cors = '*';
+  assert.deepEqual((await published.get(path)).bytes, image);
   assert.deepEqual(writes(), []);
 });
 
-test('public CORS, missing media or a stale public index prevent verified retirement', async () => {
-  const {bucket, published, options, files} = await fixture();
-  options.cors = 'https://momirealms.net';
-  await assert.rejects(migrateSnapshot(snapshot, bucket, published), /CORS/);
-  options.cors = '*';
-  options.fail = (key, method, signed) => !signed && key === 'index.bjson' ? new Response('stale',
-    {headers: {'Access-Control-Allow-Origin': '*'}}) : undefined;
-  await assert.rejects(migrateSnapshot(snapshot, bucket, published), /verification failed at index.bjson/);
-  options.fail = undefined;
+test('repair restores missing or damaged images and skips unchanged objects on retry', async () => {
+  const {store, bucket, files, calls, writes} = await fixture();
+  await initialize(store, illustrated, media);
+  const retry = new R2Index(bucket);
+  const {etag, index} = await retry.readIndex();
+  calls.length = 0;
   files.delete(path);
-  await assert.rejects(verifySnapshot(bucket, snapshot), /verification failed at media/);
-  await migrateSnapshot(snapshot, bucket, published);
+  await retry.writeIndex(etag, index, {media, repair: true});
+  assert.deepEqual(writes(), [path]);
   assert.deepEqual(files.get(path), image);
+  calls.length = 0;
+  files.set(path, Buffer.from('corrupt'));
+  await retry.writeIndex(etag, index, {media, repair: true});
+  assert.deepEqual(writes(), [path]);
+  assert.deepEqual(files.get(path), image);
+  calls.length = 0;
+  await retry.writeIndex(etag, index, {media, repair: true});
+  assert.deepEqual(writes(), []);
 });
 
 test('a missing or mismatched approved image blocks writes, and pending reviews stay out of media/', async () => {
   const {store, files, writes} = await fixture();
   await store.readIndex({allowEmpty: true});
-  await assert.rejects(store.writeIndex(null, snapshot.index), /image/);
-  await assert.rejects(store.writeIndex(null, snapshot.index, {media: new Map([[path, Buffer.from('wrong')]])}), /image/);
+  await assert.rejects(store.writeIndex(null, illustrated), /image/);
+  await assert.rejects(store.writeIndex(null, illustrated, {media: new Map([[path, Buffer.from('wrong')]])}), /image/);
   assert.deepEqual(writes(), []);
   const extra = `media/${digest('pending')}.avif`;
-  await store.writeIndex(null, snapshot.index, {media: new Map([...snapshot.media, [extra, Buffer.from('pending')]])});
+  await store.writeIndex(null, illustrated, {media: new Map([...media, [extra, Buffer.from('pending')]])});
   assert.equal(files.has(extra), false);
 });
 
-test('conditional updates reject both a racing initialization and a stale edit without losing records', async () => {
-  const {store, bucket, files} = await fixture();
+test('conditional updates reject racing initialization, stale sync and stale edits without losing records', async () => {
+  const {store, bucket, files, calls, writes} = await fixture();
   const other = new R2Index(bucket);
   await other.readIndex({allowEmpty: true});
   await store.readIndex({allowEmpty: true});
@@ -264,13 +287,16 @@ test('conditional updates reject both a racing initialization and a stale edit w
   next.entries[0].revision++;
   await store.writeIndex(etag, next);
   const root = files.get('index.bjson');
+  calls.length = 0;
+  await assert.rejects(other.syncTransport(etag, index), /Concurrent R2 update during synchronization/);
+  assert.deepEqual(writes(), []);
   index.entries[1].revision++;
   await assert.rejects(other.writeIndex(etag, index), /Concurrent R2/);
   assert.deepEqual(files.get('index.bjson'), root);
   assert.deepEqual((await other.readIndex()).index, next);
 });
 
-test('scan batches reuse the approved snapshot and the latest conditional write without another read', async () => {
+test('scan batches reuse the approved index and the latest conditional write without another read', async () => {
   const {store, bucket, calls} = await fixture();
   await initialize(store);
   const scan = new R2Index(bucket);
@@ -328,7 +354,8 @@ test('publication errors leave a usable previous root and sync can repair a fail
   calls.length = 0;
   await retry.syncTransport(current.etag, current.index);
   assert.deepEqual(new Set(writes()), new Set([chunk[0], another[0], root[0]]));
-  await verifySnapshot(bucket, {index, media: new Map()});
+  assert.deepEqual((await new R2Index(bucket).readIndex()).index, index);
+  await checkDirectory(bucket, index);
 });
 
 test('corrupt record groups or references are rejected without issuing unexpected reads', async () => {

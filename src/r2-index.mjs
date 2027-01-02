@@ -17,7 +17,7 @@ async function each(items, handle) {
   await Promise.all(Array.from({length: Math.min(items.length, 6)}, worker));
 }
 
-// Group review records by the same issue ranges as the local snapshot format.
+// Group review records by issue range.
 // Changing one project replaces one immutable group, never a live row in place.
 function pack(index) {
   const files = splitIndex(index);
@@ -83,7 +83,7 @@ export class R2Index {
     }
     const current = await this.#bucket.get(manifestPath);
     if (!current) {
-      if (!allowEmpty) throw new Error('R2 is not initialized. Import a local snapshot or explicitly initialize an empty index.');
+      if (!allowEmpty) throw new Error('R2 is not initialized. Check the bucket before initializing a new index.');
       this.#observed = {etag: null, index: null};
     } else if (!this.#observed?.body?.equals(current.bytes)) {
       const index = await unpack(current.bytes, this.#bucket);

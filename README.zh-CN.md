@@ -202,7 +202,7 @@ https://qun.qq.com/universal-share/share
 <summary>部署、删除与恢复、黑名单和类型管理</summary>
 
 1. 以 `main` 为默认分支，启用 Issues 和 Actions。日常工作流只读仓库内容，保留 Issues 写入权限。
-2. 应用 [cors.json](cors.json)，设置仓库机密 `R2_ACCOUNT_ID`、`R2_ACCESS_KEY_ID` 和 `R2_SECRET_ACCESS_KEY`。已有数据时，在 `main` 上手动运行一次 **Migrate to R2 and retire data branch**，工作流校验全部记录、图片和 Wiki 文件后才会删除旧分支。仅在全新空桶且无需迁移时，才运行 [Sync index configuration](https://github.com/CraftEngine-Community/craftengine-extension-indexes/actions/workflows/index.yml) 并勾选 `initialize_empty`。
+2. 应用 [cors.json](cors.json)，设置仓库机密 `R2_ACCOUNT_ID`、`R2_ACCESS_KEY_ID` 和 `R2_SECRET_ACCESS_KEY`。仅在初始化全新空桶时，才运行 [Sync index configuration](https://github.com/CraftEngine-Community/craftengine-extension-indexes/actions/workflows/index.yml) 并勾选 `initialize_empty`。
 3. [扫描工作流](https://github.com/CraftEngine-Community/craftengine-extension-indexes/actions/workflows/discover.yml)每天在 UTC 20:17 运行，也可手动启动。本地使用 Node.js 22+，依次执行 `npm ci` 和 `npm run preview` 可预览候选项目
 
 **批量扫描**　工作流每批处理最多 50 项，按仓库 ID 复用同轮搜索结果。单次搜索超过 1,000 项时，按创建时间划分区间并核对总数。公开仓库的展示配置和图片优先从 GitHub Raw 读取，已有配置的文件返回 404 时用 Contents API 复核。每个新项目仍单独创建一个审核 Issue。

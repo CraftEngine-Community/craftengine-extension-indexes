@@ -185,9 +185,16 @@ test('discovery opens Issues and publishes only approved projects with the confi
   assert.deepEqual(await propose(api, types, 'discover'), []);
 });
 
-test('sync creates an empty v2 directory once and rejects unsupported formats before writing', async () => {
+test('sync requires explicit initialization and rejects unsupported formats before writing', async () => {
   const api = new Registry();
-  await syncTypes(api, types);
+  const read = api.readIndex.bind(api);
+  api.readIndex = async ({allowEmpty}) => {
+    if (!api.index && !allowEmpty) throw new Error('R2 is not initialized');
+    return read();
+  };
+  await assert.rejects(syncTypes(api, types), /not initialized/);
+  assert.equal(api.commits.length, 0);
+  await syncTypes(api, types, {allowEmpty: true});
   assert.equal(api.index.version, 1);
   assert.equal(api.index.transportVersion, 2);
   assert.deepEqual(api.index.entries, []);

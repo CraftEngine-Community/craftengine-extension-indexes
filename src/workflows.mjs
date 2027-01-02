@@ -56,12 +56,8 @@ async function syncDirectory(api, state) {
   return reportPublication(result, state.entries);
 }
 
-export async function syncTypes(api, types, {allowEmpty = false, skipMissing = false} = {}) {
-  const state = await load(api, allowEmpty || skipMissing);
-  if (skipMissing && !state.index) {
-    console.log('R2 has no index yet. Waiting for the manual migration.');
-    return;
-  }
+export async function syncTypes(api, types, {allowEmpty = false} = {}) {
+  const state = await load(api, allowEmpty);
   if (!isDeepStrictEqual(state.index?.types, types)) return publish(api, state, types);
   if (!await syncDirectory(api, state)) console.log('The extension directory is unchanged.');
 }
