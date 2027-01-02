@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Choose **Edit** in the Wiki’s project details to prefill this form. Check all fields before submitting.
+        Check all fields before submitting. To change a prefilled value, return to **Edit** in the Wiki and reopen this form.
         Use public project information only. English letters count as 1 width unit and Chinese characters usually count as 2.
   - type: input
     id: entry
